@@ -11,20 +11,16 @@ from sklearn.metrics import mean_absolute_percentage_error
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-
 st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V4.0 Pro - Chuẩn KRX)", layout="wide")
 st.title("🚀 Hệ Thống Phân Tích Xu Hướng (ADX + SuperTrend + Stochastic + Phân Kỳ) & R:R (V4.0 Pro)")
 st.markdown("Nguyên tắc kỷ luật: **Chỉ kích hoạt MUA khi SuperTrend Xanh & ADX ≥ 22**, không dính **Phân kỳ âm**, ưu tiên **Dòng tiền xác nhận (OBV/MFI)**, **Điểm mua sát nền** và **R:R ≥ 1.5**.")
-
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
-
 if "nhat_ky_lenh" not in st.session_state:
 ____st.session_state.nhat_ky_lenh = [
 ________{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13250, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá đỡ 13.250"}
 ____]
-
 def round_vn_tick(price: float, exchange: str = "HOSE") -> float:
 ____if price <= 0:
 ________return 0.0
@@ -39,7 +35,6 @@ ____________tick = 50.0
 ________else:
 ____________tick = 100.0
 ____return round(round(price / tick) * tick, 0)
-
 @st.cache_data(ttl=60, show_spinner=False)
 def get_stock_data(symbol: str, days: int = 500) -> pd.DataFrame:
 ____now_vn = datetime.utcnow() + timedelta(hours=7)
@@ -48,7 +43,6 @@ ____end_ts = int(now_vn.timestamp())
 ____start_ts = int((now_vn - timedelta(days=days)).timestamp())
 ____sym = symbol.upper().strip()
 ____df = pd.DataFrame()
-
 ____try:
 ________url_vci = "https://trading." + "vietcap.com.vn/api/chart/OHLCChart/gap"
 ________payload_vci = {
@@ -82,7 +76,6 @@ ____________________________df[col] = df[col] * 1000
 ________________df = df.dropna().sort_values('time').reset_index(drop=True)
 ____except Exception:
 ________pass
-
 ____if df.empty:
 ________try:
 ____________ep_dnse = "/chart-api/v2/ohlcs/index" if sym == "VNINDEX" else "/chart-api/v2/ohlcs/stock"
@@ -105,7 +98,6 @@ ____________________________df[col] = df[col] * 1000
 ________________df = df.dropna().sort_values('time').reset_index(drop=True)
 ________except Exception:
 ____________pass
-
 ____if df.empty and sym != "VNINDEX":
 ________try:
 ____________url_sim = "https://api." + f"simplize.vn/api/historical/quote/prices/{sym}?page=0&size={min(int(days * 0.75), 1000)}"
@@ -127,7 +119,6 @@ ________________________df[col] = df[col] * 1000
 ________________df = df.dropna().sort_values('time').reset_index(drop=True)
 ________except Exception:
 ____________pass
-
 ____if df.empty:
 ________try:
 ____________start_date = (now_vn - timedelta(days=days)).strftime('%Y-%m-%d')
@@ -145,9 +136,7 @@ ____________________df_yf[col] = pd.to_numeric(df_yf[col], errors='coerce')
 ________________df = df_yf.dropna().sort_values('time').reset_index(drop=True)
 ________except Exception:
 ____________pass
-
 ____return df
-
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
@@ -172,7 +161,6 @@ ________________info["de"] = round(float(res["debtOnEquity"]), 2)
 ____except Exception:
 ________pass
 ____return info
-
 @st.cache_data(ttl=3600, show_spinner=False)
 def calculate_stock_beta(df_stock: pd.DataFrame) -> float:
 ____try:
@@ -189,7 +177,6 @@ ________var_m = np.var(ret_m)
 ________return round(float(cov / var_m), 2) if var_m > 0 else 1.0
 ____except Exception:
 ________return 1.0
-
 @st.cache_data(ttl=300, show_spinner=False)
 def get_vnindex_regime() -> dict:
 ____try:
@@ -355,7 +342,6 @@ ____min_past_rsi = float(past['RSI'].min())
 ____bearish_div = (curr_p >= max_past_p * 0.995) and (curr_rsi < max_past_rsi - 5.0) and (max_past_rsi > 62.0)
 ____bullish_div = (curr_p <= min_past_p * 1.005) and (curr_rsi > min_past_rsi + 5.0) and (min_past_rsi < 38.0)
 ____return bearish_div, bullish_div
-
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None):
 ____if fund_info is None:
 ________fund_info = {"roe": None, "pe": None, "pb": None, "de": None, "exchange": "HOSE"}
@@ -495,7 +481,6 @@ ________"obv_bull": obv_bull,
 ________"bearish_div": bearish_div,
 ________"exchange": exchange
 ____}
-
 def run_strategy_backtest(df_clean: pd.DataFrame):
 ____df_bt = df_clean.tail(150).copy().reset_index(drop=True)
 ____in_pos = False

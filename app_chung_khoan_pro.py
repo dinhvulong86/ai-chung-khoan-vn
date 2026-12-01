@@ -638,9 +638,12 @@ ____else:
 ________st.info(f"Phân tích chi tiết: {sig['ly_do']}")
 ____st.markdown(f"#### 🔮 Dự phóng chuỗi giá AI 3 phiên tới (T+1 đến T+3 — Thời điểm hàng về tài khoản | Sai số MAPE: {mape_err:.2f}%):")
 ____f1, f2, f3 = st.columns(3)
-____f1.metric("Phiên T+1 (Ngày mai)", f"{p_t1:,.0f} đ", f"{((p_t1 - current_price)/current_price)100:+.2f}%")
-____f2.metric("Phiên T+2 (Chiều hàng về)", f"{p_t2:,.0f} đ", f"{((p_t2 - current_price)/current_price)100:+.2f}%")
-____f3.metric("Phiên T+3 (Sáng giao dịch tự do)", f"{p_t3:,.0f} đ", f"{((p_t3 - current_price)/current_price)100:+.2f}%")
+____pct_t1 = ((p_t1 - current_price) / current_price) * 100
+____pct_t2 = ((p_t2 - current_price) / current_price) * 100
+____pct_t3 = ((p_t3 - current_price) / current_price) * 100
+____f1.metric("Phiên T+1 (Ngày mai)", f"{p_t1:,.0f} đ", f"{pct_t1:+.2f}%")
+____f2.metric("Phiên T+2 (Chiều hàng về)", f"{p_t2:,.0f} đ", f"{pct_t2:+.2f}%")
+____f3.metric("Phiên T+3 (Sáng giao dịch tự do)", f"{p_t3:,.0f} đ", f"{pct_t3:+.2f}%")
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
 ____p1, p2, p3, p4 = st.columns(4)
 ____p1.info(f"Vùng mua hợp lý (Sát MA20):\n\n{latest_ma20:,.0f} đ – {round_vn_tick(latest_ma20 * 1.05, fund_info['exchange']):,.0f} đ*")

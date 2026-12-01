@@ -692,7 +692,7 @@ ____fig.add_trace(go.Scatter(x=df_plot['time'], y=df_plot['RSI'], line=dict(colo
 ____fig.add_hline(y=70, line_dash="dash", line_color="rgba(255,0,0,0.4)", row=3, col=1, secondary_y=True)
 ____fig.add_hline(y=30, line_dash="dash", line_color="rgba(0,180,0,0.4)", row=3, col=1, secondary_y=True)
 ____fig.update_yaxes(title_text="MACD", row=3, col=1, secondary_y=False)
-____fig.update_yaxes(title_text="RSI", range=[10, 90], row=3, col=1, secondary_y=True)
+____fig.update_yaxes(title_text="RSI", range=list((10, 90)), row=3, col=1, secondary_y=True)
 ____fig.update_xaxes(type='category', tickangle=-45, nticks=35)
 ____fig.update_layout(xaxis_rangeslider_visible=False, height=650, hovermode='x unified', margin=dict(t=40, b=20))
 ____st.plotly_chart(fig, use_container_width=True)

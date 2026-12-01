@@ -998,8 +998,8 @@ ________if bang_cham_diem:
 ____________df_nk = pd.DataFrame(bang_cham_diem)
 ____________st.dataframe(df_nk, use_container_width=True, hide_index=True)
 ____________if tong_lenh_xac_dinh > 0:
-________________st.metric("Tỷ lệ thắng thực chiến (các lệnh đã đóng)", f"{so_lenh_thang}/{tong_lenh_xac_dinh} ({so_lenh_thang/tong_lenh_xac_dinh100:.0f
-}%)")
+________________win_pct_nk = (so_lenh_thang / tong_lenh_xac_dinh) * 100
+________________st.metric("Tỷ lệ thắng thực chiến (các lệnh đã đóng)", f"{so_lenh_thang}/{tong_lenh_xac_dinh} ({win_pct_nk:.0f}%)")
 ____________c_btn1, c_btn2 = st.columns(2)
 ____________csv_data = df_nk.to_csv(index=False).encode('utf-8-sig')
 ____________c_btn1.download_button("📥 Tải Nhật Ký về máy (CSV)", data=csv_data, file_name="nhat_ky_thuc_chien.csv", mime="text/csv")

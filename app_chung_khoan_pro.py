@@ -715,9 +715,9 @@ ________tr = split_idx - 20
 ________if tr < 20 or len(X_all) <= tr: return 0.0, False, "➖ Thiếu mẫu"
 ________mlp = MLPRegressor(hidden_layer_sizes=(48, 24), max_iter=80, alpha=0.05, random_state=42).fit(X_all[:tr], y_all[:tr])
 ________ridge = Ridge(alpha=10.0).fit(X_all[:tr], y_all[:tr])
-________mae = mean_absolute_error(y_all[tr:], np.clip(0.5mlp.predict(X_all[tr:]) + 0.5ridge.predict(X_all[tr:]), -max_limit, max_limit))
+________mae = mean_absolute_error(y_all[tr:], np.clip(0.5 * mlp.predict(X_all[tr:]) + 0.5 * ridge.predict(X_all[tr:]), -max_limit, max_limit))
 ________if mae >= 2.2: return 0.0, False, f"➖ Nhiễu ({mae:.1f}%)"
-________pred = float(np.clip(0.5mlp.predict(scaled[-20:].flatten().reshape(1, -1)).item() + 0.5ridge.predict(scaled[-20:].flatten().reshape(1, -1)).item(), -max_limit, max_limit))
+________pred = float(np.clip(0.5 * mlp.predict(scaled[-20:].flatten().reshape(1, -1)).item() + 0.5 * ridge.predict(scaled[-20:].flatten().reshape(1, -1)).item(), -max_limit, max_limit))
 ________return pred, True, (f"📈 +{pred:.1f}%" if pred >= 0.5 else (f"📉 {pred:.1f}%" if pred <= -0.5 else f"➖ {pred:+.1f}%"))
 ____except Exception:
 ________return 0.0, False, "➖ N/A"
@@ -831,16 +831,16 @@ ____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (X
 ____________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
 ____________if not df_picks.empty:
 ________________pcols = st.columns(len(df_picks))
-_______________for idx, (, pr) in enumerate(df_picks.iterrows()):
+________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
 ____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
-____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100)*100, (int(eff_v/pc) // 100)100)
+____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ____________________with pcols[idx]:
 ________________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) — Alpha: {pr['Alpha (100đ)']}/100đ")
 ________________________st.write(f"• Giá TT: {pc:,.0f}đ | {pr['Khối ngoại (NN)']}")
 ________________________st.write(f"• Vùng mua: {pr['Vùng mua (đ)']}đ")
 ________________________st.write(f"• Chốt lời: {ptp:,.0f}đ | Cắt lỗ: {psl:,.0f}đ")
-________________________st.write(f"• Đi vốn gợi ý: {sh:,} CP (~{(shpc)/1e6:,.1f}tr)")
+________________________st.write(f"• Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)")
 ____________else:
 ________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
 ____________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
@@ -868,8 +868,8 @@ ________now_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ________if info_ma or g_vao_t > 0:
 ____________ex_ma = info_ma["Sàn"] if info_ma else "HOSE"
 ____________gv = float(g_vao_t) if g_vao_t > 0 else float(info_ma["Giá hiện tại (đ)"])
-____________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv0.93, ex_ma))
-____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv1.10, ex_ma))
+____________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv * 0.93, ex_ma))
+____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv * 1.10, ex_ma))
 ____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
 ____________st.success(f"Đã lưu lệnh {ma_luu}!")
 ____if st.session_state.nhat_ky_lenh:

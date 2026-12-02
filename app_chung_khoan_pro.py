@@ -12,20 +12,16 @@ from sklearn.metrics import mean_absolute_error
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-
 st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V5.0 Pro - 18 Tài Liệu & KRX)", layout="wide")
 st.title("🚀 Hệ Thống Phân Tích Định Lượng Đa Nhân Tố (SEPA + VSA + ADX/ST + Meta-AI) & KRX (V5.0 Pro)")
 st.markdown("Tích hợp chuẩn 18 tài liệu: **Lọc xu hướng Stage 2 (Minervini) + Khóa SuperTrend Xanh & ADX ≥ 22 + Dòng tiền VSA/A/D/PVT/OBV + Z-Score + Meta-Learning AI + Đo lường Sharpe/Sortino/Alpha**.")
-
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
-
 if "nhat_ky_lenh" not in st.session_state:
 ____st.session_state.nhat_ky_lenh = [
 ________{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13250, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá đỡ 13.250"}
 ____]
-
 def round_vn_tick(price: float, exchange: str = "HOSE") -> float:
 ____if price <= 0:
 ________return 0.0
@@ -40,7 +36,6 @@ ____________tick = 50.0
 ________else:
 ____________tick = 100.0
 ____return round(round(price / tick) * tick, 0)
-
 @st.cache_data(ttl=60, show_spinner=False)
 def get_stock_data(symbol: str, days: int = 550) -> pd.DataFrame:
 ____now_vn = datetime.utcnow() + timedelta(hours=7)

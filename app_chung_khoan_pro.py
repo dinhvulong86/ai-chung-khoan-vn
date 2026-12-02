@@ -212,6 +212,21 @@ ________________info["cr"] = round(float(res["currentRatio"]), 2)
 ____except Exception:
 ________pass
 ____return info
+@st.cache_data(ttl=300, show_spinner=False)
+def get_foreign_flow_api(symbol: str) -> float:
+____sym = symbol.upper().strip()
+____try:
+________url_f = "https://apipubaws." + f"tcbs.com.vn/stock-insight/v1/intraday/{sym}/his/paging?page=0&size=1"
+________res = requests.get(url_f, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
+________items = res.get('data', [])
+________if items and isinstance(items, list):
+____________fb = float(items[0].get('fBuyVol', 0) or 0)
+____________fs = float(items[0].get('fSellVol', 0) or 0)
+____________if fb > 0 or fs > 0:
+________________return fb - fs
+____except Exception:
+________pass
+____return 0.0
 @st.cache_data(ttl=3600, show_spinner=False)
 def calculate_capm_metrics(df_stock: pd.DataFrame) -> dict:
 ____try:
@@ -758,7 +773,11 @@ ________bt = run_strategy_backtest(df_ma)
 ________ai_pct, ai_ok, ai_lbl = quick_ai_next_session(df_ma, exchange=fund_info["exchange"])
 ________is_bt_good = (bt['net_profit'] >= -2.0) and (bt['win_rate'] >= 33.0 and bt['total_trades'] > 0)
 ________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_info)
-________nn_k = (rt_info["nn_net"] / 1000.0) if rt_info else 0.0
+________nn_net_val = float(rt_info["nn_net"]) if rt_info else get_foreign_flow_api(ma)
+________nn_k = nn_net_val / 1000.0
+________src_tag = "SSI" if rt_info else "API"
+________nn_txt = f"🟢 +{nn_k:,.0f}k ({src_tag})" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k ({src_tag})" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k ({src_tag})")
+________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0}
 ________nn_txt = (f"🟢 +{nn_k:,.0f}k" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k")) if rt_info else "➖ Chưa CSV"
 ________return {
 ____________"Mã CP": ma, "Sàn": fund_info["exchange"], "Alpha (100đ)": sig["alpha_score"],
@@ -862,7 +881,10 @@ ________________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) —
 ________________________st.write(f"• Giá TT: {pc:,.0f}đ | {pr['Khối ngoại (NN)']}")
 ________________________st.write(f"• Vùng mua: {pr['Vùng mua (đ)']}đ")
 ________________________st.write(f"• Chốt lời: {ptp:,.0f}đ | Cắt lỗ: {psl:,.0f}đ")
-________________________st.write(f"• Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)")
+________________________if sh > 0:
+____________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+________________________else:
+____________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
 ____________else:
 ________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
 ____________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
@@ -874,6 +896,8 @@ ____________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA S2"] == "✅
 ____________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
 ____________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K"])
 ____________st.dataframe(df_res, use_container_width=True, hide_index=True)
+____________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
+____________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập & Chỉnh Sửa Trực Tiếp)")
 ____with st.form("form_them_ma"):

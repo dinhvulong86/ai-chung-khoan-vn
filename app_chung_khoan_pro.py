@@ -270,11 +270,11 @@ ________vn_close = float(last['close'])
 ________vn_ma20 = float(last['MA20'])
 ________vn_st = int(last['ST_Dir'])
 ________vn_adx = float(last['ADX'])
+________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
 ________vn_prev_close = float(df_vn['close'].iloc[-2])
 ________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
 ________if vn_chg_pct <= -1.5:
 ____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
-________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
 ____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Cho phép đi 100% quy mô vốn tiêu chuẩn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________elif vn_st == -1 and vn_close < vn_ma20:
@@ -715,20 +715,6 @@ ____ngay_moi_nhat = df_clean['time'].iloc[-1]
 ____st.subheader(f"📈 Biểu đồ kỹ thuật 3 tầng {symbol} — Giá, Khối lượng & RSI + MACD (Đến ngày: {ngay_moi_nhat})")
 ____df_plot = df_clean.tail(100).copy().reset_index(drop=True)
 ____fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.5, 0.2, 0.3], specs=[[{"secondary_y": False}], [{"secondary_y": False}], [{"secondary_y": True}]], subplot_titles=("Giá nến, MA20, MA200 & SuperTrend", "Khối lượng giao dịch (Volume)", "Động lượng RSI (14) & MACD"))
-____p1, p2, p3, p4 = st.columns(4)
-____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.05, exchange):,.0f} đ**")
-____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)*100:+.1f}%)**")
-____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
-____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n**{recommended_shares:,} CP** (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
-____b1, b2, b3, b4, b5, b6 = st.columns(6)
-____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}%", delta_color="off")
-____b2.metric("Lợi nhuận ròng 150P", f"{bt['net_profit']:+.2f}%", f"Alpha: {bt['alpha']:+.2f}%")
-____b3.metric("Sharpe / Sortino", f"{bt['sharpe']} / {bt['sortino']}", delta_color="off")
-____b4.metric("Profit Factor", f"{bt['profit_factor']:.2f}", delta_color="off")
-____b5.metric("Recovery Factor", f"{bt['recovery']:.2f}", delta_color="off")
-____b6.metric("Max Drawdown", f"{bt['max_dd']:.2f}%", delta_color="inverse")
-____df_plot = df_clean.tail(100).copy().reset_index(drop=True)
-____fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.5, 0.2, 0.3], specs=[[{"secondary_y": False}], [{"secondary_y": False}], [{"secondary_y": True}]])
 ____fig.add_trace(go.Candlestick(x=df_plot['time'], open=df_plot['open'], high=df_plot['high'], low=df_plot['low'], close=df_plot['close'], name='Giá'), row=1, col=1)
 ____fig.add_trace(go.Scatter(x=df_plot['time'], y=df_plot['MA20'], line=dict(color='orange', width=1.5), name='MA20'), row=1, col=1)
 ____fig.add_trace(go.Scatter(x=df_plot['time'], y=df_plot['MA200'], line=dict(color='purple', width=1.5), name='MA200'), row=1, col=1)

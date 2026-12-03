@@ -270,6 +270,10 @@ ________vn_close = float(last['close'])
 ________vn_ma20 = float(last['MA20'])
 ________vn_st = int(last['ST_Dir'])
 ________vn_adx = float(last['ADX'])
+________vn_prev_close = float(df_vn['close'].iloc[-2])
+________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
+________if vn_chg_pct <= -1.5:
+____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
 ____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Cho phép đi 100% quy mô vốn tiêu chuẩn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
@@ -868,25 +872,28 @@ ____________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} G
 ____________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
 ____________b3.metric("Đạt chuẩn SEPA S2", f"{len(df_raw[df_raw['SEPA S2']=='✅ Đạt'])} / {len(df_raw)} mã", delta_color="off")
 ____________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
-____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
-____________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
-____________if not df_picks.empty:
-________________pcols = st.columns(len(df_picks))
-________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
-____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
-____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
-____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
-____________________with pcols[idx]:
-________________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) — Alpha: {pr['Alpha (100đ)']}/100đ")
-________________________st.write(f"• Giá TT: {pc:,.0f}đ | {pr['Khối ngoại (NN)']}")
-________________________st.write(f"• Vùng mua: {pr['Vùng mua (đ)']}đ")
-________________________st.write(f"• Chốt lời: {ptp:,.0f}đ | Cắt lỗ: {psl:,.0f}đ")
-________________________if sh > 0:
-____________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
-________________________else:
-____________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
+____________if vn_compass["status"] == "CRASH":
+________________st.error("🚨 CẢNH BÁO BÃO THỊ TRƯỜNG (VN-Index giảm > 1.5%): Hệ thống tạm khóa gợi ý giải ngân mới để tránh rủi ro T+2,5. Bạn vẫn có thể theo dõi dự đoán AI & điểm số bên dưới để lọc mã khỏe giữ giá chờ thị trường cân bằng!")
 ____________else:
-________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
+________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
+________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
+________________if not df_picks.empty:
+____________________pcols = st.columns(len(df_picks))
+____________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
+________________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
+________________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+________________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+________________________with pcols[idx]:
+____________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** — Alpha: **{pr['Alpha (100đ)']}/100đ**")
+____________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {pr['Khối ngoại (NN)']}")
+____________________________st.write(f"• Vùng mua: **{pr['Vùng mua (đ)']}đ**")
+____________________________st.write(f"• Chốt lời: **{ptp:,.0f}đ** | Cắt lỗ: **{psl:,.0f}đ**")
+____________________________if sh > 0:
+________________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+____________________________else:
+________________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
+________________else:
+____________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
 ____________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
 ____________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ____________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]

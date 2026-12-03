@@ -857,10 +857,12 @@ ____________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} G
 ____________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
 ____________b3.metric("Đạt chuẩn SEPA S2", f"{len(df_raw[df_raw['SEPA S2']=='✅ Đạt'])} / {len(df_raw)} mã", delta_color="off")
 ____________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
-____________is_market_storm = (vn_compass["status"] == "CRASH") or (n_dec >= max(n_adv, 1) * 2.5 and n_dec >= 30)
+____________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
+____________show_top5 = True
 ____________if is_market_storm:
-________________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Hệ thống tự động khóa gợi ý giải ngân mới để tránh rủi ro T+2,5. Bạn vẫn có thể theo dõi dự đoán AI & điểm số bên dưới để lọc mã khỏe giữ giá chờ thị trường cân bằng!")
-____________else:
+________________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Khuyến nghị giữ tiền mặt & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
+________________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
+____________if show_top5:
 ________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
 ________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
 ________________if not df_picks.empty:

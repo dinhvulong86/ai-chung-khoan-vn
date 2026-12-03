@@ -762,13 +762,12 @@ ________curr_p, prev_p = float(last['close']), float(prev['close'])
 ________bt = run_strategy_backtest(df_ma)
 ________ai_pct, ai_ok, ai_lbl = quick_ai_next_session(df_ma, exchange=fund_info["exchange"])
 ________is_bt_good = (bt['net_profit'] >= -2.0) and (bt['win_rate'] >= 33.0 and bt['total_trades'] > 0)
-________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_info)
 ________nn_net_val = float(rt_info["nn_net"]) if rt_info else get_foreign_flow_api(ma)
 ________nn_k = nn_net_val / 1000.0
 ________src_tag = "SSI" if rt_info else "API"
 ________nn_txt = f"🟢 +{nn_k:,.0f}k ({src_tag})" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k ({src_tag})" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k ({src_tag})")
 ________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0}
-________nn_txt = (f"🟢 +{nn_k:,.0f}k" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k")) if rt_info else "➖ Chưa CSV"
+________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_merged)
 ________return {
 ____________"Mã CP": ma, "Sàn": fund_info["exchange"], "Alpha (100đ)": sig["alpha_score"],
 ____________"Giá hiện tại (đ)": round(curr_p, 0), "Day_Chg": ((curr_p - prev_p)/prev_p)*100,
@@ -858,8 +857,9 @@ ____________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} G
 ____________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
 ____________b3.metric("Đạt chuẩn SEPA S2", f"{len(df_raw[df_raw['SEPA S2']=='✅ Đạt'])} / {len(df_raw)} mã", delta_color="off")
 ____________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
-____________if vn_compass["status"] == "CRASH":
-________________st.error("🚨 CẢNH BÁO BÃO THỊ TRƯỜNG (VN-Index giảm > 1.5%): Hệ thống tạm khóa gợi ý giải ngân mới để tránh rủi ro T+2,5. Bạn vẫn có thể theo dõi dự đoán AI & điểm số bên dưới để lọc mã khỏe giữ giá chờ thị trường cân bằng!")
+____________is_market_storm = (vn_compass["status"] == "CRASH") or (n_dec >= max(n_adv, 1) * 2.5 and n_dec >= 30)
+____________if is_market_storm:
+________________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Hệ thống tự động khóa gợi ý giải ngân mới để tránh rủi ro T+2,5. Bạn vẫn có thể theo dõi dự đoán AI & điểm số bên dưới để lọc mã khỏe giữ giá chờ thị trường cân bằng!")
 ____________else:
 ________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
 ________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)

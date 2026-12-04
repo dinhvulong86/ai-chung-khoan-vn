@@ -666,7 +666,7 @@ ________________atr_entry = float(prev['ATR'])
 ________________sl_p = entry_p - 2.0 * atr_entry
 ________________tp_p = entry_p + 3.0 * atr_entry
 ____________equity_curve.append(curr_eq)
-____________daily_strat_rets.append(0.
+____________daily_strat_rets.append(0.0)
 ________else:
 ____________days_held += 1
 ____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
@@ -788,9 +788,9 @@ ____f2.metric("Phiên T+2 (Chiều hàng về)", f"{p_t2:,.0f} đ", f"{((p_t2 - 
 ____f3.metric("Phiên T+3 (Sáng giao dịch tự do)", f"{p_t3:,.0f} đ", f"{((p_t3 - current_price) / current_price) * 100:+.2f}%")
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
 ____p1, p2, p3, p4 = st.columns(4)
-____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']1.05, exchange):,.0f} đ*")
-____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)100:+.1f}%)")
-____p3.error(f"Mốc Cắt lỗ chuẩn:\n\nThủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)100:+.1f}%)")
+____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.05, exchange):,.0f} đ**")
+____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)*100:+.1f}%)**")
+____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
 ____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
 ____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Có Trailing Stop hòa vốn & Luật T+2,5):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
@@ -890,7 +890,7 @@ ____"🏦 Nhóm Ngân hàng": ('ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','
 ____"🏗️ Nhóm BĐS & KCN": ('CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','PHR','GVR'),
 ____"⚙️ Nhóm Thép - Dầu khí - Hóa chất - Công nghệ": ('HPG','HSG','NKG','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','FPT','CMG','CTR','VGI','DGC','DCM','DPM','CSV','GMD','HAH','MWG','FRT','DGW','PNJ','VHC','ANV','DBC','HAG')
 }
-Tự động kéo dữ liệu bảng điện Realtime SSI iBoard trước, sau đó gộp thêm file CSV nếu người dùng tải lên
+# Tự động kéo dữ liệu bảng điện Realtime SSI iBoard trước, sau đó gộp thêm file CSV nếu người dùng tải lên
 iboard_dict = get_auto_realtime_iboard()
 auto_cnt = len(iboard_dict)
 with st.expander("📡 ĐỒNG BỘ BẢNG ĐIỆN REALTIME & KHỐI NGOẠI SSI iBOARD (Tự động API + Hỗ trợ CSV thủ công)", expanded=False):
@@ -964,7 +964,7 @@ ________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤ
 ________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
 _______________if not df_picks.empty:
 ____________________pcols = st.columns(len(df_picks))
-____________________for idx, (, pr) in enumerate(df_picks.iterrows()):
+____________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
 ________________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ________________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
 ________________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)

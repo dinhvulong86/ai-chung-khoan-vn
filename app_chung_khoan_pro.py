@@ -982,7 +982,8 @@ ________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến ngh�
 ________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
 ________show_top5 = True
 ________if is_market_storm:
-____________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Khuyến nghị giữ tiền mặt & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
+____________storm_reason = "Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20"
+____________st.error(f"🚨 CẢNH BÁO THỊ TRƯỜNG RỦI RO ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Khuyến nghị giữ tỷ trọng tiền mặt cao & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
 ____________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
 ________if show_top5:
 ____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")

@@ -340,6 +340,8 @@ ____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
 ____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________elif vn_st == -1 and vn_close < vn_ma20:
+____________if vn_chg_pct >= 0.5:
+________________return {"status": "REBOUND", "label": f"🟠 LA BÀN VN-INDEX: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2)}
 ____________return {"status": "BEAR", "label": f"🔴 LA BÀN VN-INDEX: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________else:
 ____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
@@ -985,6 +987,8 @@ ________if is_market_storm:
 ____________storm_reason = "Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20"
 ____________st.error(f"🚨 CẢNH BÁO THỊ TRƯỜNG RỦI RO ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Khuyến nghị giữ tỷ trọng tiền mặt cao & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
 ____________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
+________elif vn_compass["status"] == "REBOUND":
+____________st.warning(f"🟠 NHỊP HỒI KỸ THUẬT ({n_adv} Tăng / {n_dec} Giảm): Tự động hạ quy mô đi vốn gợi ý xuống 25% NAV để thăm dò an toàn các mã dẫn dắt.")
 ________if show_top5:
 ____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
 ____________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)

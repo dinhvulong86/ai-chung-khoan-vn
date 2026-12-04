@@ -12,9 +12,9 @@ from sklearn.metrics import mean_absolute_error
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V6.0 Pro - Top Picks & SSI iBoard)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V6.0 Pro)")
-st.markdown("Tích hợp chuẩn 18 tài liệu & Bảng điện SSI iBoard: **Nạp CSV Realtime & Khối ngoại + Chấm điểm Alpha Score 100đ + Chọn Top 5 Cổ phiếu đáng mua nhất + SEPA/VSA/ADX/ST + Meta-AI**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V7.0 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V7.0 Pro)")
+st.markdown("Nâng cấp V7.0: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
@@ -74,11 +74,54 @@ ____________________"nn_mua": float(nn_mua) if pd.notna(nn_mua) else 0.0,
 ____________________"nn_ban": float(nn_ban) if pd.notna(nn_ban) else 0.0,
 ____________________"nn_net": nn_net,
 ____________________"bid_ask_ratio": round(bid_vol / max(ask_vol, 1.0), 2),
-____________________"status": str(r.get("Phiên", "LO")).strip()
+____________________"status": str(r.get("Phiên", "LO")).strip(),
+____________________"source": "CSV"
 ________________}
 ________except Exception:
 ____________pass
 ____return iboard_map
+@st.cache_data(ttl=60, show_spinner=False)
+def get_auto_realtime_iboard() -> dict:
+____auto_map = {}
+____headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
+____for ex in ["hose", "hnx", "upcom"]:
+________try:
+____________url = f"https://ssi.com.vn{ex}"
+____________res = requests.get(url, headers=headers, timeout=6).json()
+____________items = res.get("data", [])
+____________if isinstance(items, list):
+________________for item in items:
+____________________sym = str(item.get("stockSymbol", "")).strip().upper()
+____________________if len(sym) != 3:
+________________________continue
+____________________matched = float(item.get("matchedPrice") or 0)
+____________________ref_p = float(item.get("refPrice") or 0)
+____________________gia_tt = matched if matched > 0 else ref_p
+____________________if gia_tt <= 0:
+________________________continue
+____________________high_p = float(item.get("highest") or gia_tt)
+____________________low_p = float(item.get("lowest") or gia_tt)
+____________________vol_t = float(item.get("nmTotalTradedQty") or 0)
+____________________nn_buy = float(item.get("buyForeignQtty") or 0)
+____________________nn_sell = float(item.get("sellForeignQtty") or 0)
+____________________bid_v = sum(float(item.get(f"best{i}BidVol") or 0) for i in (1, 2, 3))
+____________________ask_v = sum(float(item.get(f"best{i}OfferVol") or 0) for i in (1, 2, 3))
+____________________auto_map[sym] = {
+________________________"close": gia_tt,
+________________________"tc": ref_p if ref_p > 0 else gia_tt,
+________________________"high": high_p if high_p > 0 else gia_tt,
+________________________"low": low_p if low_p > 0 else gia_tt,
+________________________"volume": vol_t,
+________________________"nn_mua": nn_buy,
+________________________"nn_ban": nn_sell,
+________________________"nn_net": nn_buy - nn_sell,
+________________________"bid_ask_ratio": round(bid_v / max(ask_v, 1.0), 2),
+________________________"status": str(item.get("tradingSessionId", "LO")),
+________________________"source": "API"
+____________________}
+________except Exception:
+____________pass
+____return auto_map
 @st.cache_data(ttl=60, show_spinner=False)
 def get_stock_data(symbol: str, days: int = 550) -> pd.DataFrame:
 ____now_vn = datetime.utcnow() + timedelta(hours=7)
@@ -276,11 +319,11 @@ ________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
 ________if vn_chg_pct <= -1.5:
 ____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
-____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Cho phép đi 100% quy mô vốn tiêu chuẩn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________elif vn_st == -1 and vn_close < vn_ma20:
 ____________return {"status": "BEAR", "label": f"🔴 LA BÀN VN-INDEX: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________else:
-____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA KÉO TRỤ ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Khuyến nghị giảm 50% quy mô đi vốn, ưu tiên mã có Khối ngoại gom ròng & Vol >= 150%.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
 ____except Exception:
 ________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
 def add_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -299,15 +342,19 @@ ____df['Val_Bil'] = (df['close'] * df['volume']) / 1e9
 ____df['Avg_Val_20_Bil'] = df['Val_Bil'].rolling(window=20).mean()
 ____df['Ret_1D'] = df['close'].pct_change().fillna(0.0) * 100
 ____df['Dist_MA20_Pct'] = ((df['close'] - df['MA20']) / df['MA20'].replace(0, np.nan)) * 100
-____obv_dir = np.sign(df['close'].diff()).fillna(0)
-____df['OBV'] = (obv_dir * df['volume']).cumsum()
-____df['OBV_MA20'] = df['OBV'].rolling(window=20).mean()
-____df['PVT'] = (df['close'].pct_change().fillna(0) * df['volume']).cumsum()
-____df['PVT_MA20'] = df['PVT'].rolling(window=20).mean()
+____# Chỉ báo CMF (20) thay cho OBV thuần túy
 ____hl_diff = (df['high'] - df['low']).replace(0, np.nan)
 ____mf_mult = (((df['close'] - df['low']) - (df['high'] - df['close'])) / hl_diff).fillna(0.0)
-____df['AD_Line'] = (mf_mult * df['volume']).cumsum()
+____mf_vol = mf_mult * df['volume']
+____df['CMF_20'] = mf_vol.rolling(window=20).sum() / df['volume'].rolling(window=20).sum().replace(0, np.nan)
+____df['AD_Line'] = mf_vol.cumsum()
 ____df['AD_MA20'] = df['AD_Line'].rolling(window=20).mean()
+____# Độ co hẹp biến động VCP (20P -> 10P -> 5P)
+____rng_20 = (df['high'].rolling(20).max() - df['low'].rolling(20).min()) / df['low'].rolling(20).min().replace(0, np.nan)
+____rng_10 = (df['high'].rolling(10).max() - df['low'].rolling(10).min()) / df['low'].rolling(10).min().replace(0, np.nan)
+____rng_5 = (df['high'].rolling(5).max() - df['low'].rolling(5).min()) / df['low'].rolling(5).min().replace(0, np.nan)
+____vol_5_avg = df['volume'].rolling(5).mean()
+____df['VCP_Tight'] = (rng_5 < rng_10 * 0.75) & (rng_10 < rng_20 * 0.85) & (rng_5 < 0.08) & (vol_5_avg < df['Vol_MA20'] * 0.9)
 ____df['Spread'] = df['high'] - df['low']
 ____df['Spread_MA20'] = df['Spread'].rolling(window=20).mean()
 ____df['Close_Pos'] = ((df['close'] - df['low']) / hl_diff).fillna(0.5)
@@ -374,6 +421,7 @@ ____df['Senkou_A'] = df['Span_A_Raw'].shift(26)
 ____df['Senkou_B'] = df['Span_B_Raw'].shift(26)
 ____df['High_20'] = df['high'].rolling(window=20).max()
 ____df['Low_20'] = df['low'].rolling(window=20).min()
+____df['High_60'] = df['high'].rolling(window=60, min_periods=30).max()
 ____df['High_250'] = df['high'].rolling(window=250, min_periods=60).max()
 ____df['Low_250'] = df['low'].rolling(window=250, min_periods=60).min()
 ____df['Range_20_Pct'] = ((df['High_20'] - df['Low_20']) / df['Low_20'].replace(0, np.nan)) * 100
@@ -397,19 +445,20 @@ ____exp2 = df['close'].ewm(span=26, adjust=False).mean()
 ____df['MACD'] = exp1 - exp2
 ____df['Signal_Line'] = df['MACD'].ewm(span=9, adjust=False).mean()
 ____return df
-def detect_rsi_divergence(df_clean: pd.DataFrame, lookback: int = 15):
+def detect_rsi_divergence(df_clean: pd.DataFrame, lookback: int = 30):
 ____if len(df_clean) < lookback + 5:
 ________return False, False
 ____sub = df_clean.tail(lookback)
-____curr_p = float(sub['close'].iloc[-1])
-____curr_rsi = float(sub['RSI'].iloc[-1])
-____past = sub.iloc[:-3]
-____max_past_p = float(past['close'].max())
-____max_past_rsi = float(past['RSI'].max())
-____min_past_p = float(past['close'].min())
-____min_past_rsi = float(past['RSI'].min())
-____bearish_div = (curr_p >= max_past_p * 0.995) and (curr_rsi < max_past_rsi - 5.0) and (max_past_rsi > 62.0)
-____bullish_div = (curr_p <= min_past_p * 1.005) and (curr_rsi > min_past_rsi + 5.0) and (min_past_rsi < 38.0)
+____half = lookback // 2
+____first_half = sub.iloc[:half]
+____second_half = sub.iloc[half:]
+____p1_high, rsi1_high = float(first_half['high'].max()), float(first_half['RSI'].max())
+____p2_high, rsi2_high = float(second_half['high'].max()), float(second_half['RSI'].max())
+____curr_p, curr_rsi = float(sub['close'].iloc[-1]), float(sub['RSI'].iloc[-1])
+____p1_low, rsi1_low = float(first_half['low'].min()), float(first_half['RSI'].min())
+____p2_low, rsi2_low = float(second_half['low'].min()), float(second_half['RSI'].min())
+____bearish_div = (p2_high > p1_high * 1.01) and (curr_p >= p2_high * 0.985) and (rsi2_high < rsi1_high - 5.0) and (rsi1_high > 62.0)
+____bullish_div = (p2_low < p1_low * 0.99) and (curr_p <= p2_low * 1.015) and (rsi2_low > rsi1_low + 5.0) and (rsi1_low < 38.0)
 ____return bearish_div, bullish_div
 def detect_vsa_and_candles(df_clean: pd.DataFrame) -> str:
 ____last = df_clean.iloc[-1]
@@ -436,7 +485,7 @@ ________return "🕯️ Nhấn chìm Tăng (Bullish Engulfing)"
 ____if (c < o) and (pc > po) and (c <= po) and (o >= pc) and (vol_r >= 110.0):
 ________return "⚠️ Nhấn chìm Giảm (Bearish Engulfing)"
 ____return "Trung tính"
-def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None):
+def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL"):
 ____if fund_info is None:
 ________fund_info = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
 ____exchange = fund_info.get("exchange", "HOSE")
@@ -445,10 +494,13 @@ ____prev = df_clean.iloc[-2]
 ____curr_p = float(last['close'])
 ____prev_p = float(prev['close'])
 ____vol_ratio = float(last['Vol_Ratio'])
+____vol_ma20 = max(float(last['Vol_MA20']), 1.0)
 ____avg_val_20_bil = float(last['Avg_Val_20_Bil'])
 ____atr_val = float(last['ATR'])
 ____rsi_val = float(last['RSI'])
 ____mfi_val = float(last['MFI'])
+____cmf_val = float(last['CMF_20']) if pd.notna(last['CMF_20']) else 0.0
+____is_vcp = bool(last['VCP_Tight']) or bool(prev['VCP_Tight'])
 ____ma20_val = float(last['MA20'])
 ____ma50_val = float(last['MA50'])
 ____ma150_val = float(last['MA150'])
@@ -456,6 +508,7 @@ ____ma200_val = float(last['MA200'])
 ____ma200_20d_ago = float(df_clean['MA200'].iloc[-min(20, len(df_clean))])
 ____low_250 = float(last['Low_250'])
 ____high_250 = float(last['High_250'])
+____high_60 = float(last['High_60'])
 ____z_score = float(last['Z_Score']) if pd.notna(last['Z_Score']) else 0.0
 ____kijun_val = float(last['Kijun'])
 ____bb_upper = float(last['BB_Upper'])
@@ -469,25 +522,24 @@ ____plus_di = float(last['Plus_DI'])
 ____minus_di = float(last['Minus_DI'])
 ____st_val = float(last['SuperTrend'])
 ____st_dir = int(last['ST_Dir'])
-____stoch_k = float(last['Stoch_K'])
-____stoch_d = float(last['Stoch_D'])
-____prev_k = float(prev['Stoch_K'])
-____prev_d = float(prev['Stoch_D'])
-____obv_bull = float(last['OBV']) > float(last['OBV_MA20'])
-____pvt_bull = float(last['PVT']) > float(last['PVT_MA20'])
 ____ad_bull = float(last['AD_Line']) > float(last['AD_MA20'])
-____money_flow_confirmed = obv_bull and (pvt_bull or ad_bull)
-____bearish_div, bullish_div = detect_rsi_divergence(df_clean)
+____money_flow_confirmed = (cmf_val > 0.05) and ad_bull
+____bearish_div, bullish_div = detect_rsi_divergence(df_clean, lookback=30)
 ____vsa_pattern = detect_vsa_and_candles(df_clean)
 ____is_sepa_stage2 = (curr_p > ma150_val) and (curr_p > ma200_val) and (ma50_val > ma150_val) and (ma150_val > ma200_val) and (ma200_val >= ma200_20d_ago * 0.995) and (curr_p >= low_250 * 1.20) and (curr_p >= high_250 * 0.75)
 ____dist_ma20_pct = ((curr_p - ma20_val) / ma20_val) * 100
 ____is_good_entry = (-1.5 <= dist_ma20_pct <= 6.0) and (z_score <= 2.2)
+____is_pullback_entry = (-1.5 <= dist_ma20_pct <= 2.5) and (42.0 <= rsi_val <= 58.0)
 ____is_overextended = (dist_ma20_pct > 6.5) or (z_score > 2.4)
 ____is_liquid = (avg_val_20_bil >= min_liq_bil)
 ____limit_pct = 0.07 if exchange == "HOSE" else (0.10 if exchange == "HNX" else 0.15)
 ____ceil_price = round_vn_tick(prev_p * (1 + limit_pct), exchange)
 ____dist_to_ceil_pct = ((ceil_price - curr_p) / prev_p) * 100
 ____is_near_ceiling = (dist_to_ceil_pct <= 1.2)
+____# Kháng cự cứng phía trên (cách đỉnh 60P < 2.5% nhưng chưa vượt, hoặc bị kẹp ngay dưới MA200 dốc xuống)
+____near_res_60 = (curr_p < high_60 * 0.998) and (((high_60 - curr_p) / curr_p) * 100 < 2.5)
+____under_falling_ma200 = (curr_p < ma200_val) and (((ma200_val - curr_p) / curr_p) * 100 < 3.0) and (ma200_val < ma200_20d_ago)
+____has_overhead_res = near_res_60 or under_falling_ma200
 ____supports = [ma20_val, kijun_val]
 ____if st_dir == 1:
 ________supports.append(st_val)
@@ -510,35 +562,65 @@ ____is_uptrend = (curr_p > ma20_val) and (curr_p > cloud_top) and is_st_green an
 ____is_sideway = ((range_20 < 9.5) and (abs(dist_ma20_pct) < 2.5)) or (adx_val < 18.0 and abs(dist_ma20_pct) < 3.0)
 ____is_bull_trap = ((curr_p > prev_p * 1.02) and (vol_ratio < 75.0) and (rsi_val > 65)) or is_vsa_bearish
 ____is_vol_breakout = (curr_p > prev_p * 1.015) and (vol_ratio >= 150.0) and is_uptrend and mandatory_buy_gate and (not is_bull_trap)
+____# Chuẩn hóa dòng tiền Khối ngoại theo % thanh khoản TB 20 phiên
 ____nn_net = float(rt_info["nn_net"]) if rt_info else 0.0
+____nn_pct_vol = (nn_net / vol_ma20) * 100.0
 ____bid_ask = float(rt_info["bid_ask_ratio"]) if rt_info else 1.0
-____nn_note = f" + NN mua ròng {nn_net/1000:,.0f}k" if nn_net >= 30000 else (f" | ⚠️ NN bán ròng {nn_net/1000:,.0f}k" if nn_net <= -100000 else "")
+____has_rt = (rt_info is not None) and (rt_info.get("volume", 0) > 0 or abs(nn_net) > 0)
+____nn_note = f" + NN mua {nn_net/1000:,.0f}k ({nn_pct_vol:+.1f}% Vol)" if nn_pct_vol >= 3.0 else (f" | ⚠️ NN bán {nn_net/1000:,.0f}k ({nn_pct_vol:+.1f}% Vol)" if nn_pct_vol <= -5.0 else "")
 ____buy_score = (1 if (is_uptrend and last['MACD'] > last['Signal_Line']) else 0) + (1 if mandatory_buy_gate else 0) + (1 if (vol_ratio >= 105.0 and curr_p >= prev_p and mfi_val >= 45 and money_flow_confirmed) else 0) + (1 if is_good_entry else 0) + (1 if rr_ratio >= 1.5 else 0) + (1 if is_sepa_stage2 else 0)
 ____sell_score = (1 if last['MACD'] < last['Signal_Line'] else 0) + (1 if curr_p < ma20_val else 0) + (1 if (curr_p < cloud_bot or st_dir == -1) else 0) + (1 if (bearish_div or is_vsa_bearish) else 0) + (2 if (z_score > 2.5 or (rsi_val > 76 and mfi_val > 80 and not is_uptrend)) else (1 if (rsi_val > 80 or mfi_val > 85) else 0))
-____alpha_score = 0
-____if is_st_green: alpha_score += 15
-____if is_adx_strong: alpha_score += 12
-____if is_sepa_stage2: alpha_score += 13
-____if money_flow_confirmed: alpha_score += 10
-____if nn_net >= 50000: alpha_score += 15
-____elif nn_net > 0: alpha_score += 8
-____elif nn_net <= -200000: alpha_score -= 15
-____if bid_ask >= 1.2: alpha_score += 5
-____if is_good_entry: alpha_score += 10
-____if rr_ratio >= 1.5: alpha_score += 10
-____if ai_is_reliable and ai_pct_change > 0.5: alpha_score += 10
-____if bearish_div or is_bull_trap or is_near_ceiling or (not is_liquid): alpha_score = max(0, alpha_score - 35)
-____alpha_score = int(np.clip(alpha_score, 0, 100))
-____ai_note = f" | Meta-AI ({ai_pct_change:+.1f}%)" if ai_is_reliable else ""
+____# Tính điểm Alpha Score Động (100đ) thích ứng theo chế độ thị trường & nguồn dữ liệu
+____raw_alpha = 0.0
+____if is_st_green: raw_alpha += 15.0
+____if is_adx_strong: raw_alpha += 12.0
+____if is_sepa_stage2: raw_alpha += (16.0 if market_regime == "BULL" else 12.0)
+____if is_vcp: raw_alpha += 8.0
+____if money_flow_confirmed: raw_alpha += 10.0
+____if rr_ratio >= 1.5: raw_alpha += 10.0
+____if ai_is_reliable and ai_pct_change > 0.5: raw_alpha += 7.0
+____# Điểm điểm vào thích ứng theo La bàn VN-Index
+____if market_regime == "SIDEWAY":
+________if is_pullback_entry: raw_alpha += 14.0
+________elif is_good_entry: raw_alpha += 8.0
+________if "No Supply" in vsa_pattern or "Hammer" in vsa_pattern: raw_alpha += 6.0
+____else:
+________if is_vol_breakout: raw_alpha += 14.0
+________elif is_good_entry: raw_alpha += 10.0
+____# Điểm khối ngoại chuẩn hóa & Dư mua/bán (nếu thiếu dữ liệu RT thì tự quy đổi từ sức mạnh kỹ thuật)
+____if has_rt:
+________if nn_pct_vol >= 8.0: raw_alpha += 12.0
+________elif nn_pct_vol >= 2.0: raw_alpha += 7.0
+________elif nn_pct_vol <= -8.0: raw_alpha -= 12.0
+________if bid_ask >= 1.25: raw_alpha += 5.0
+____else:
+________if is_sepa_stage2 and money_flow_confirmed: raw_alpha += 10.0
+________if "SOS" in vsa_pattern or "No Supply" in vsa_pattern: raw_alpha += 5.0
+____# Hệ thống điểm phạt rủi ro thực chiến
 ____fa_warn = ""
-____if fund_info.get("roe") is not None and fund_info["roe"] < 0: fa_warn += f" | ⚠️ Lỗ (ROE {fund_info['roe']}%)"
-____if fund_info.get("de") is not None and fund_info["de"] > 2.5: fa_warn += f" | ⚠️ Nợ cao (D/E {fund_info['de']})"
+____if fund_info.get("roe") is not None and fund_info["roe"] < 0:
+________raw_alpha -= 15.0
+________fa_warn += f" | ⚠️ Lỗ (ROE {fund_info['roe']}%)"
+____if fund_info.get("de") is not None and fund_info["de"] > 2.5:
+________raw_alpha -= 10.0
+________fa_warn += f" | ⚠️ Nợ cao (D/E {fund_info['de']})"
+____if beta_val > 1.8:
+________raw_alpha -= 10.0
+________fa_warn += f" | ⚠️ Biến động gắt (Beta {beta_val})"
+____if has_overhead_res:
+________raw_alpha -= 12.0
+________fa_warn += " | ⚠️ Sát kháng cự cứng"
+____if bearish_div or is_bull_trap or is_near_ceiling or (not is_liquid):
+________raw_alpha -= 35.0
+____alpha_score = int(np.clip(round(raw_alpha), 0, 100))
+____ai_note = f" | Meta-AI ({ai_pct_change:+.1f}%)" if ai_is_reliable else ""
+____vcp_note = " + Nén VCP" if is_vcp else ""
 ____if is_bull_trap:
 ________trang_thai = "🚨 CẢNH BÁO BẪY GIÁ / UPTHRUST"
 ________ly_do = f"Tín hiệu phân phối/bẫy giá ({vsa_pattern}, Vol {vol_ratio:.0f}%, RSI {rsi_val:.0f}){nn_note}{fa_warn}"
 ____elif is_vol_breakout and is_good_entry and rr_ratio >= 1.5 and sell_score <= 1:
 ________trang_thai = "🔥 BÙNG NỔ VOL + ĐIỂM MUA CHUẨN"
-________ly_do = f"ST Xanh + ADX {adx_val:.0f}, Vol {vol_ratio:.0f}% ({avg_val_20_bil:.1f} tỷ/P), R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
+________ly_do = f"ST Xanh + ADX {adx_val:.0f}{vcp_note}, Vol {vol_ratio:.0f}% ({avg_val_20_bil:.1f} tỷ/P), R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
 ____elif bearish_div and is_uptrend:
 ________trang_thai = "⚠️ PHÂN KỲ ÂM (CHẶN MUA MỚI)"
 ________ly_do = f"Giá tạo đỉnh mới nhưng RSI suy yếu -> Rủi ro đảo chiều{nn_note}{fa_warn}"
@@ -556,18 +638,18 @@ ________trang_thai = "🔴 CẢNH BÁO BÁN / CHỐT LỜI"
 ________ly_do = f"Gãy hỗ trợ MA20/ST Đỏ hoặc quá căng (Z={z_score:+.1f}, RSI {rsi_val:.0f}){nn_note}{ai_note}{fa_warn}"
 ____elif mandatory_buy_gate and buy_score >= 4 and rr_ratio >= 1.5 and sell_score <= 1:
 ________trang_thai = "🟢 TÍN HIỆU MUA ĐẸP (R:R TỐT)"
-________ly_do = f"ST Xanh + ADX {adx_val:.0f}, thanh khoản {avg_val_20_bil:.1f} tỷ/P, R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
+________ly_do = f"ST Xanh + ADX {adx_val:.0f}{vcp_note}, CMF {cmf_val:+.2f}, R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
 ____elif buy_score >= 3 and sell_score <= 2:
 ________trang_thai = "🟡 NẮM GIỮ / THEO DÕI"
-________ly_do = f"Giữ xu hướng, ADX {adx_val:.0f}, R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
+________ly_do = f"Giữ xu hướng{vcp_note}, ADX {adx_val:.0f}, R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
 ____else:
 ________trang_thai = "⚪ ĐỨNG NGOÀI QUAN SÁT"
 ________ly_do = f"Chưa đạt chuẩn xu hướng (ST {'Xanh' if is_st_green else 'Đỏ'}, ADX {adx_val:.0f}){nn_note}{fa_warn}"
-____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "cat_lo": stop_loss, "chot_loi": take_profit, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "vsa_pattern": vsa_pattern, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange}
+____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "cat_lo": stop_loss, "chot_loi": take_profit, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "is_vcp": is_vcp, "vsa_pattern": vsa_pattern, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange}
 def run_strategy_backtest(df_clean: pd.DataFrame, mkt_ret_150: float = 0.0, beta_val: float = 1.0):
 ____df_bt = df_clean.tail(150).copy().reset_index(drop=True)
 ____in_pos = False
-____entry_p, sl_p, tp_p, days_held = 0.0, 0.0, 0.0, 0
+____entry_p, sl_p, tp_p, atr_entry, days_held = 0.0, 0.0, 0.0, 0.0, 0
 ____trades, hold_days_list, equity_curve, daily_strat_rets = [], [], [1.0], []
 ____for i in range(1, len(df_bt)):
 ________row = df_bt.iloc[i]
@@ -580,15 +662,19 @@ ____________cond_trend = (prev['MACD'] > prev['Signal_Line']) and (prev['ST_Dir'
 ____________if cond_trend and (-1.0 <= dist_ma20 <= 6.0) and (prev['Vol_Ratio'] >= 100):
 ________________in_pos, days_held = True, 0
 ________________entry_p = float(row['open'])
-________________sl_p = entry_p - 2.0 * float(prev['ATR'])
-________________tp_p = entry_p + 3.0 * float(prev['ATR'])
+________________atr_entry = float(prev['ATR'])
+________________sl_p = entry_p - 2.0 * atr_entry
+________________tp_p = entry_p + 3.0 * atr_entry
 ____________equity_curve.append(curr_eq)
-____________daily_strat_rets.append(0.0)
+____________daily_strat_rets.append(0.
 ________else:
 ____________days_held += 1
 ____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
 ____________equity_curve.append(curr_eq * (1 + daily_ret))
 ____________daily_strat_rets.append(daily_ret)
+____________# Trailing Stop: Dời cắt lỗ về điểm hòa vốn (+0.3% phí) khi lãi đạt >= 1.5 ATR
+____________if float(row['high']) >= entry_p + 1.5 * atr_entry:
+________________sl_p = max(sl_p, entry_p * 1.003)
 ____________if days_held >= 2:
 ________________if float(row['low']) <= sl_p:
 ____________________trades.append(((sl_p - entry_p) / entry_p) - 0.003)
@@ -678,7 +764,7 @@ ____p_t2 = round_vn_tick(p_t1 * (1 + pred_rets_3d[1] / 100.0), exchange)
 ____p_t3 = round_vn_tick(p_t2 * (1 + pred_rets_3d[2] / 100.0), exchange)
 ____pct_change = ((p_t1 - current_price) / current_price) * 100
 ____ai_is_reliable = (mae_pct < 2.2)
-____sig = evaluate_stock_signals(df_clean, ai_pct_change=pct_change, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info)
+____sig = evaluate_stock_signals(df_clean, ai_pct_change=pct_change, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info, beta_val=beta_val, market_regime=vn_regime["status"])
 ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_val=beta_val)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
 ____effective_nav = nav_von * (vn_regime["scale"] if vn_regime["scale"] > 0 else 1.0)
@@ -686,12 +772,15 @@ ____recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(cur
 ____st.divider()
 ____m1, m2, m3, m4, m5, m6 = st.columns(6)
 ____m1.metric(f"Giá hiện tại ({exchange})", f"{current_price:,.0f} đ", f"Vol: {float(df_clean['Vol_Ratio'].iloc[-1]):.0f}% | TB: {sig['avg_val_20_bil']} tỷ")
-____m2.metric("Alpha Score & SEPA S2", f"{sig['alpha_score']} / 100 đ", "✅ Đạt SEPA S2" if sig["is_sepa_stage2"] else "⚠️ Chưa đạt SEPA", delta_color="off")
+____sepa_lbl = "✅ SEPA S2" + (" + VCP" if sig["is_vcp"] else "") if sig["is_sepa_stage2"] else ("🎯 Nén VCP" if sig["is_vcp"] else "⚠️ Chưa đạt SEPA")
+____m2.metric("Alpha Score & SEPA/VCP", f"{sig['alpha_score']} / 100 đ", sepa_lbl, delta_color="off")
 ____m3.metric(f"ST ({'🟢 XANH' if sig['st_dir']==1 else '🔴 ĐỎ'}) & ADX", f"ADX: {sig['adx']:.1f}", f"+DI: {sig['plus_di']:.1f} | -DI: {sig['minus_di']:.1f}", delta_color="off")
-____m4.metric("Tỷ lệ R:R & Khối ngoại", f"{sig['rr_ratio']} : 1", f"NN: {rt_info['nn_net']/1000:+,.0f}k" if rt_info else "Chưa nạp CSV SSI", delta_color="off")
+____nn_src_lbl = f"NN ({rt_info.get('source','RT')}): {rt_info['nn_net']/1000:+,.0f}k" if rt_info else "Chưa có DL RT"
+____m4.metric("Tỷ lệ R:R & Khối ngoại", f"{sig['rr_ratio']} : 1", nn_src_lbl, delta_color="off")
 ____m5.metric("Cơ bản & Beta (CAPM)", f"ROE: {fund_info['roe']}% | P/E: {fund_info['pe']}", f"Beta: {beta_val} | RS20: {capm['rs_20d']:+.1f}%", delta_color="off")
 ____m6.metric("Meta-AI (T+1)", f"{p_t1:,.0f} đ", f"{pct_change:+.2f}% (MAE {mae_pct:.2f}%)")
 ____st.subheader(f"🤖 Kết Luận Đồng Nhất: {sig['trang_thai']}")
+____st.caption(f"Chi tiết phân tích: {sig['ly_do']}")
 ____st.markdown(f"#### 🔮 Dự phóng chuỗi giá Meta-AI 3 phiên tới (T+1 đến T+3 — Thời điểm hàng về tài khoản | Sai số MAE: {mae_pct:.2f}%):")
 ____f1, f2, f3 = st.columns(3)
 ____f1.metric("Phiên T+1 (Ngày mai)", f"{p_t1:,.0f} đ", f"{((p_t1 - current_price) / current_price) * 100:+.2f}%")
@@ -699,11 +788,11 @@ ____f2.metric("Phiên T+2 (Chiều hàng về)", f"{p_t2:,.0f} đ", f"{((p_t2 - 
 ____f3.metric("Phiên T+3 (Sáng giao dịch tự do)", f"{p_t3:,.0f} đ", f"{((p_t3 - current_price) / current_price) * 100:+.2f}%")
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
 ____p1, p2, p3, p4 = st.columns(4)
-____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.05, exchange):,.0f} đ**")
-____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)*100:+.1f}%)**")
-____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
-____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n**{recommended_shares:,} CP** (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
-____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Định Lượng Chiến Lược trên 150 phiên gần nhất (Sharpe, Sortino, Alpha & Luật T+2,5):")
+____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']1.05, exchange):,.0f} đ*")
+____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)100:+.1f}%)")
+____p3.error(f"Mốc Cắt lỗ chuẩn:\n\nThủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)100:+.1f}%)")
+____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
+____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Có Trailing Stop hòa vốn & Luật T+2,5):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
 ____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}%", delta_color="off")
 ____b2.metric("Lợi nhuận ròng 150P", f"{bt['net_profit']:+.2f}%", f"Alpha: {bt['alpha']:+.2f}%")
@@ -748,7 +837,7 @@ ________pred = float(np.clip(0.5 * mlp.predict(scaled[-20:].flatten().reshape(1,
 ________return pred, True, (f"📈 +{pred:.1f}%" if pred >= 0.5 else (f"📉 {pred:.1f}%" if pred <= -0.5 else f"➖ {pred:+.1f}%"))
 ____except Exception:
 ________return 0.0, False, "➖ N/A"
-def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None):
+def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL"):
 ____try:
 ________df_ma = get_stock_data(ma, days=400)
 ________if len(df_ma) < 120: return None
@@ -759,22 +848,23 @@ ________fund_info = get_fundamental_ratios(ma)
 ________capm = calculate_capm_metrics(df_ma)
 ________last, prev = df_ma.iloc[-1], df_ma.iloc[-2]
 ________curr_p, prev_p = float(last['close']), float(prev['close'])
-________bt = run_strategy_backtest(df_ma)
+________bt = run_strategy_backtest(df_ma, beta_val=capm["beta"])
 ________ai_pct, ai_ok, ai_lbl = quick_ai_next_session(df_ma, exchange=fund_info["exchange"])
 ________is_bt_good = (bt['net_profit'] >= -2.0) and (bt['win_rate'] >= 33.0 and bt['total_trades'] > 0)
 ________nn_net_val = float(rt_info["nn_net"]) if rt_info else get_foreign_flow_api(ma)
 ________nn_k = nn_net_val / 1000.0
-________src_tag = "SSI" if rt_info else "API"
+________src_tag = rt_info.get("source", "RT") if rt_info else "API"
 ________nn_txt = f"🟢 +{nn_k:,.0f}k ({src_tag})" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k ({src_tag})" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k ({src_tag})")
-________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0}
-________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_merged)
+________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0, "volume": 0.0}
+________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_merged, beta_val=capm["beta"], market_regime=market_regime)
+________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else "➖ Chưa")
 ________return {
 ____________"Mã CP": ma, "Sàn": fund_info["exchange"], "Alpha (100đ)": sig["alpha_score"],
 ____________"Giá hiện tại (đ)": round(curr_p, 0), "Day_Chg": ((curr_p - prev_p)/prev_p)*100,
 ____________"Vùng mua (đ)": f"{sig['ma20']:,.0f}–{round_vn_tick(sig['ma20']*1.05, fund_info['exchange']):,.0f}",
 ____________"Cắt lỗ (đ)": round(sig["cat_lo"], 0), "Chốt lời (đ)": round(sig["chot_loi"], 0),
 ____________"Tỷ lệ R:R": f"{sig['rr_ratio']} : 1", "Khối ngoại (NN)": nn_txt, "NN_Net_K": nn_k,
-____________"SEPA S2": "✅ Đạt" if sig["is_sepa_stage2"] else "➖ Chưa",
+____________"SEPA / VCP": sepa_vcp_lbl,
 ____________"SuperTrend": "🟢 Xanh" if sig["st_dir"] == 1 else "🔴 Đỏ",
 ____________"ADX (+DI/-DI)": f"{sig['adx']:.0f} ({sig['plus_di']:.0f}/{sig['minus_di']:.0f})",
 ____________"Z-Score": sig["z_score"], "VSA / Nến": sig["vsa_pattern"], "RS (20P)": f"{capm['rs_20d']:+.1f}%",
@@ -800,13 +890,20 @@ ____"🏦 Nhóm Ngân hàng": ('ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','
 ____"🏗️ Nhóm BĐS & KCN": ('CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','PHR','GVR'),
 ____"⚙️ Nhóm Thép - Dầu khí - Hóa chất - Công nghệ": ('HPG','HSG','NKG','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','FPT','CMG','CTR','VGI','DGC','DCM','DPM','CSV','GMD','HAH','MWG','FRT','DGW','PNJ','VHC','ANV','DBC','HAG')
 }
-with st.expander("📡 NẠP BẢNG ĐIỆN REALTIME & KHỐI NGOẠI TỪ SSI iBOARD (Khắc phục độ trễ máy chủ Mỹ)", expanded=True):
-____uploaded_ssi = st.file_uploader("Tải lên 1 hoặc nhiều file CSV xuất từ ssi.com.vn (VN30, HOSE, HNX, UPCOM...):", type=["csv"], accept_multiple_files=True)
-____iboard_dict = parse_ssi_iboard_csv(uploaded_ssi)
+Tự động kéo dữ liệu bảng điện Realtime SSI iBoard trước, sau đó gộp thêm file CSV nếu người dùng tải lên
+iboard_dict = get_auto_realtime_iboard()
+auto_cnt = len(iboard_dict)
+with st.expander("📡 ĐỒNG BỘ BẢNG ĐIỆN REALTIME & KHỐI NGOẠI SSI iBOARD (Tự động API + Hỗ trợ CSV thủ công)", expanded=False):
+____if auto_cnt > 0:
+________st.info(f"🌐 Đã tự động đồng bộ trực tiếp {auto_cnt} mã từ SSI iBoard API! Bạn có thể tải thêm file CSV bên dưới nếu muốn ghi đè thủ công.")
+____uploaded_ssi = st.file_uploader("Tải lên 1 hoặc nhiều file CSV xuất từ ssi.com.vn (Tùy chọn):", type=["csv"], accept_multiple_files=True)
+____csv_dict = parse_ssi_iboard_csv(uploaded_ssi)
+____if csv_dict:
+________iboard_dict.update(csv_dict)
 ____if iboard_dict:
 ________nn_buy = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] > 0], key=lambda x: x[1], reverse=True)[:5]
 ________nn_sell = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] < 0], key=lambda x: x[1])[:5]
-________st.success(f"✅ Đã đồng bộ Realtime & Khối ngoại {len(iboard_dict)} mã từ SSI! | Top NN Mua: {', '.join([f'{m} (+{v:,.0f}k)' for m, v in nn_buy])} | Top NN Bán: {', '.join([f'{m} ({v:,.0f}k)' for m, v in nn_sell])}")
+________st.success(f"✅ Dữ liệu Realtime sẵn sàng cho {len(iboard_dict)} mã! | Top NN Mua: {', '.join([f'{m} (+{v:,.0f}k)' for m, v in nn_buy])} | Top NN Bán: {', '.join([f'{m} ({v:,.0f}k)' for m, v in nn_sell])}")
 vn_compass = get_vnindex_regime()
 if vn_compass["status"] == "BULL": st.success(f"{vn_compass['label']} — {vn_compass['desc']}")
 elif vn_compass["status"] == "BEAR": st.error(f"{vn_compass['label']} — {vn_compass['desc']}")
@@ -824,11 +921,11 @@ ____if c6.button("🚀 Chạy Phân Tích", use_container_width=True, type="prim
 ________with st.spinner(f"Đang phân tích chuyên sâu mã {symbol}..."):
 ____________analyze_one_stock(symbol, days_history, epochs, nav_von, risk_pct, iboard_data=iboard_dict)
 with tab2:
-____st.subheader("Chấm Điểm Alpha Score (100đ) & Đề Xuất Top 5 Cổ Phiếu Đáng Đầu Tư Nhất Hôm Nay")
+____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 5 Cổ Phiếu Đáng Đầu Tư Nhất Hôm Nay")
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))
 ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placeholder="VD: BSR, KBC, TCB").upper().strip()
-____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", ("📋 TẤT CẢ (Xếp hạng Alpha Score)", "🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol", "🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG", "⭐ Chỉ hiện đạt chuẩn SEPA Stage 2", "🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"))
+____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", ("📋 TẤT CẢ (Xếp hạng Alpha Score)", "🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol", "🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG", "⭐ Chỉ hiện đạt chuẩn SEPA / VCP", "🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"))
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
 ____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=100.0, value=10.0, step=5.0)
 ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
@@ -841,9 +938,9 @@ ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
 ________with ThreadPoolExecutor(max_workers=12) as ex:
-____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict): ma for ma in ds_quet}
+____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, vn_compass["status"]): ma for ma in ds_quet}
 ____________for f in as_completed(futs):
-________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Đang chấm điểm Alpha Score: {xong}/{tong} mã...")
+________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Đang chấm điểm Alpha Score Động: {xong}/{tong} mã...")
 ________________r = f.result()
 ________________if r is not None: kq.append(r)
 ________stxt.text(f"✅ Hoàn tất phân tích {tong} mã!")
@@ -855,7 +952,7 @@ ____________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1
 ____________b1, b2, b3, b4 = st.columns(4)
 ____________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
 ____________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
-____________b3.metric("Đạt chuẩn SEPA S2", f"{len(df_raw[df_raw['SEPA S2']=='✅ Đạt'])} / {len(df_raw)} mã", delta_color="off")
+____________b3.metric("Đạt chuẩn SEPA / VCP", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP')])} / {len(df_raw)} mã", delta_color="off")
 ____________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
 ____________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
 ____________show_top5 = True
@@ -865,21 +962,21 @@ ________________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ p
 ____________if show_top5:
 ________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
 ________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
-________________if not df_picks.empty:
+_______________if not df_picks.empty:
 ____________________pcols = st.columns(len(df_picks))
-____________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
+____________________for idx, (, pr) in enumerate(df_picks.iterrows()):
 ________________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ________________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
 ________________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ________________________with pcols[idx]:
-____________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** — Alpha: **{pr['Alpha (100đ)']}/100đ**")
-____________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {pr['Khối ngoại (NN)']}")
-____________________________st.write(f"• Vùng mua: **{pr['Vùng mua (đ)']}đ**")
-____________________________st.write(f"• Chốt lời: **{ptp:,.0f}đ** | Cắt lỗ: **{psl:,.0f}đ**")
+____________________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) — Alpha: {pr['Alpha (100đ)']}/100đ")
+____________________________st.write(f"• Giá TT: {pc:,.0f}đ | {pr['Khối ngoại (NN)']}")
+____________________________st.write(f"• Vùng mua: {pr['Vùng mua (đ)']}đ")
+____________________________st.write(f"• Chốt lời: {ptp:,.0f}đ | Cắt lỗ: {psl:,.0f}đ")
 ____________________________if sh > 0:
-________________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+________________________________st.write(f"• Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)")
 ____________________________else:
-________________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
+________________________________st.write("• Đi vốn gợi ý: 0 CP (Vượt rủi ro 2% NAV cho 1 lô)")
 ________________else:
 ____________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
 ____________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
@@ -887,12 +984,12 @@ ____________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ____________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
 ____________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
 ____________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
-____________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA S2"] == "✅ Đạt"]
+____________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ____________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
 ____________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K"])
 ____________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ____________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-____________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha.csv", mime="text/csv")
+____________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập & Chỉnh Sửa Trực Tiếp)")
 ____with st.form("form_them_ma"):
@@ -904,7 +1001,7 @@ ________c_loi_t = fc4.number_input("Chốt lời (0=Tự tính):", min_value=0, 
 ________ghi_chu = fc5.text_input("Ghi chú:", value="Điểm mua chuẩn R:R >= 1.5")
 ________sub_luu = fc5.form_submit_button("➕ Thêm lệnh", type="primary")
 ____if sub_luu and ma_luu:
-________info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict)
+________info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict, market_regime=vn_compass["status"])
 ________now_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ________if info_ma or g_vao_t > 0:
 ____________ex_ma = info_ma["Sàn"] if info_ma else "HOSE"

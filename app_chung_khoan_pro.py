@@ -884,6 +884,7 @@ ____________"ADX (+DI/-DI)": f"{sig['adx']:.0f} ({sig['plus_di']:.0f}/{sig['minu
 ____________"Z-Score": sig["z_score"], "VSA / Nến": sig["vsa_pattern"], "RS (20P)": f"{capm['rs_20d']:+.1f}%",
 ____________"AI Phiên tới": ai_lbl, "Is_BT_Good": is_bt_good, "Is_Liquid": sig["is_liquid"],
 ____________"GTGD TB20 (Tỷ)": sig["avg_val_20_bil"], "Vol (%)": f"{float(last['Vol_Ratio']):.0f}%", "Vol_Num": float(last['volume']),
+____________"Avg_Hold": bt["avg_hold_days"], "ATR_Val": round(float(last['ATR']), 0),
 ____________"Điểm Số": int(sig['buy_score']), "Khuyến nghị": sig["trang_thai"], "Phân tích & Lý do chi tiết": sig["ly_do"]
 ________}
 ____except Exception:

@@ -86,39 +86,49 @@ ____auto_map = {}
 ____headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
 ____for ex in ["hose", "hnx", "upcom"]:
 ________try:
-____________url = f"https://ssi.com.vn{ex}"
-____________res = requests.get(url, headers=headers, timeout=6).json()
+____________url = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{ex}"
+____________res = requests.get(url, headers=headers, timeout=5).json()
 ____________items = res.get("data", [])
 ____________if isinstance(items, list):
 ________________for item in items:
-____________________sym = str(item.get("stockSymbol", "")).strip().upper()
-____________________if len(sym) != 3:
-________________________continue
+____________________sym = str(item.get('stockSymbol', '')).strip().upper()
+____________________if len(sym) != 3: continue
 ____________________matched = float(item.get("matchedPrice") or 0)
 ____________________ref_p = float(item.get("refPrice") or 0)
 ____________________gia_tt = matched if matched > 0 else ref_p
-____________________if gia_tt <= 0:
-________________________continue
-____________________high_p = float(item.get("highest") or gia_tt)
-____________________low_p = float(item.get("lowest") or gia_tt)
-____________________vol_t = float(item.get("nmTotalTradedQty") or 0)
+____________________if gia_tt <= 0: continue
 ____________________nn_buy = float(item.get("buyForeignQtty") or 0)
 ____________________nn_sell = float(item.get("sellForeignQtty") or 0)
 ____________________bid_v = sum(float(item.get(f"best{i}BidVol") or 0) for i in (1, 2, 3))
 ____________________ask_v = sum(float(item.get(f"best{i}OfferVol") or 0) for i in (1, 2, 3))
 ____________________auto_map[sym] = {
-________________________"close": gia_tt,
-________________________"tc": ref_p if ref_p > 0 else gia_tt,
-________________________"high": high_p if high_p > 0 else gia_tt,
-________________________"low": low_p if low_p > 0 else gia_tt,
-________________________"volume": vol_t,
-________________________"nn_mua": nn_buy,
-________________________"nn_ban": nn_sell,
-________________________"nn_net": nn_buy - nn_sell,
+________________________"close": gia_tt, "tc": ref_p if ref_p > 0 else gia_tt,
+________________________"high": float(item.get("highest") or gia_tt), "low": float(item.get("lowest") or gia_tt),
+________________________"volume": float(item.get("nmTotalTradedQty") or 0),
+________________________"nn_mua": nn_buy, "nn_ban": nn_sell, "nn_net": nn_buy - nn_sell,
 ________________________"bid_ask_ratio": round(bid_v / max(ask_v, 1.0), 2),
-________________________"status": str(item.get("tradingSessionId", "LO")),
-________________________"source": "API"
+________________________"status": str(item.get("tradingSessionId", "LO")), "source": "SSI-API"
 ____________________}
+________except Exception:
+____________pass
+____if len(auto_map) < 20:
+________try:
+____________url_vnd = "https://finfo-api." + "vndirect.com.vn/v4/stock_prices?sort=date&size=1500&q=floor:HOSE,HNX,UPCOM"
+____________res_vnd = requests.get(url_vnd, headers=headers, timeout=6).json()
+____________for item in res_vnd.get("data", []):
+________________sym = str(item.get('code', '')).strip().upper()
+________________if len(sym) != 3 or sym in auto_map: continue
+________________gia_tt = float(item.get("close") or 0) * 1000
+________________ref_p = float(item.get("basicPrice") or 0) * 1000
+________________if gia_tt <= 0: continue
+________________auto_map[sym] = {
+____________________"close": gia_tt, "tc": ref_p if ref_p > 0 else gia_tt,
+____________________"high": float(item.get("high") or 0) * 1000 or gia_tt,
+____________________"low": float(item.get("low") or 0) * 1000 or gia_tt,
+____________________"volume": float(item.get("nmVolume") or 0),
+____________________"nn_mua": 0.0, "nn_ban": 0.0, "nn_net": 0.0,
+____________________"bid_ask_ratio": 1.0, "status": "LO", "source": "VND-API"
+________________}
 ________except Exception:
 ____________pass
 ____return auto_map

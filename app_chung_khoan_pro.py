@@ -1029,5 +1029,8 @@ ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
 """
 code_to_run = '\n'.join((' ' * (len(l) - len(l.lstrip(chr(95))))) + l.lstrip(chr(95)) for l in raw_code.strip().splitlines())
-compile(code_to_run, 'app_v7.py', 'exec')
-exec(code_to_run)
+try:
+    compile(code_to_run, 'app_v7.py', 'exec')
+    exec(code_to_run)
+except IndentationError as e:
+    st.error(f"Lỗi thụt lề tại dòng {e.lineno}: {e.text}")

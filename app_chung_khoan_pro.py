@@ -83,25 +83,59 @@ ____return iboard_map
 @st.cache_data(ttl=60, show_spinner=False)
 def get_auto_realtime_iboard() -> dict:
 ____auto_map = {}
+____# 1. Ưu tiên đọc từ trạm GitHub nếu file được cập nhật trong vòng 16 giờ gần nhất (tránh dùng dữ liệu ngày cũ khi tắt máy tính)
 ____try:
-________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
-________df_gh = pd.read_csv(url_gh)
-________for _, r in df_gh.iterrows():
-____________sym = str(r.get('CK', '')).strip().upper()
+________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
+________meta_res = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________is_fresh = False
+________if isinstance(meta_res, list) and len(meta_res) > 0:
+____________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
+____________commit_dt = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ")
+____________if (datetime.utcnow() - commit_dt).total_seconds() <= 16 * 3600:
+________________is_fresh = True
+________if is_fresh:
+____________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
+____________df_gh = pd.read_csv(url_gh)
+____________for _, r in df_gh.iterrows():
+________________sym = str(r.get('CK', '')).strip().upper()
+________________if len(sym) != 3: continue
+________________gia_tt = float(r.get('Gia') or 0)
+________________if gia_tt <= 0: continue
+________________nn_buy = float(r.get('NNMua') or 0)
+________________nn_sell = float(r.get('NNBan') or 0)
+________________bid_v = float(r.get('BidVol') or 0)
+________________ask_v = float(r.get('AskVol') or 0)
+________________auto_map[sym] = {
+____________________"close": gia_tt, "tc": float(r.get('TC') or gia_tt),
+____________________"high": float(r.get('Cao') or gia_tt), "low": float(r.get('Thap') or gia_tt),
+____________________"volume": float(r.get('TongKL') or 0),
+____________________"nn_mua": nn_buy, "nn_ban": nn_sell, "nn_net": nn_buy - nn_sell,
+____________________"bid_ask_ratio": round(bid_v / max(ask_v, 1.0), 2),
+____________________"status": str(r.get('Phien', 'LO')), "source": "SSI-Live"
+________________}
+____except Exception:
+________pass
+____if len(auto_map) >= 20:
+________return auto_map
+
+____# 2. Tầng dự phòng tự động khi tắt máy tính: Gọi trực tiếp TCBS & VNDirect API
+____headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
+____try:
+________url_tcbs = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
+________res_tcbs = requests.get(url_tcbs, headers=headers, timeout=6).json()
+________for item in res_tcbs.get("data", []):
+____________sym = str(item.get("ticker", "")).strip().upper()
 ____________if len(sym) != 3: continue
-____________gia_tt = float(r.get('Gia') or 0)
+____________gia_tt = float(item.get("cp") or item.get("rp") or 0)
 ____________if gia_tt <= 0: continue
-____________nn_buy = float(r.get('NNMua') or 0)
-____________nn_sell = float(r.get('NNBan') or 0)
-____________bid_v = float(r.get('BidVol') or 0)
-____________ask_v = float(r.get('AskVol') or 0)
+____________nn_b = float(item.get("fbv") or 0)
+____________nn_s = float(item.get("fsv") or 0)
 ____________auto_map[sym] = {
-________________"close": gia_tt, "tc": float(r.get('TC') or gia_tt),
-________________"high": float(r.get('Cao') or gia_tt), "low": float(r.get('Thap') or gia_tt),
-________________"volume": float(r.get('TongKL') or 0),
-________________"nn_mua": nn_buy, "nn_ban": nn_sell, "nn_net": nn_buy - nn_sell,
-________________"bid_ask_ratio": round(bid_v / max(ask_v, 1.0), 2),
-________________"status": str(r.get('Phien', 'LO')), "source": "SSI-Live"
+________________"close": gia_tt, "tc": float(item.get("rp") or gia_tt),
+________________"high": float(item.get("hp") or gia_tt), "low": float(item.get("lp") or gia_tt),
+________________"volume": float(item.get("tv") or 0),
+________________"nn_mua": nn_b, "nn_ban": nn_s, "nn_net": nn_b - nn_s,
+________________"bid_ask_ratio": 1.0, "status": "LO", "source": "TCBS-Auto"
 ____________}
 ____except Exception:
 ________pass

@@ -962,7 +962,7 @@ ________________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ p
 ____________if show_top5:
 ________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
 ________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
-_______________if not df_picks.empty:
+________________if not df_picks.empty:
 ____________________pcols = st.columns(len(df_picks))
 ____________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
 ________________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])

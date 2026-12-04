@@ -985,14 +985,27 @@ ____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr
 ____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
 ____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ____________________with pcols[idx]:
+________________________tp_pct = ((ptp - pc) / pc) * 100
+________________________sl_pct = ((psl - pc) / pc) * 100
+________________________atr_v = max(float(pr["ATR_Val"]), 10.0)
+________________________est_days_atr = max(3, int(round((ptp - pc) / (atr_v * 0.55))))
+________________________bt_days = int(round(pr["Avg_Hold"])) if pr["Avg_Hold"] > 0 else est_days_atr
+________________________est_t = max(3, int(round((est_days_atr + bt_days) / 2)))
+________________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
+________________________trail_lock = round_vn_tick(pc + 2.2 * atr_v, pr["Sàn"])
 ________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** — Alpha: **{pr['Alpha (100đ)']}/100đ**")
 ________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {pr['Khối ngoại (NN)']}")
 ________________________st.write(f"• Vùng mua: **{pr['Vùng mua (đ)']}đ**")
-________________________st.write(f"• Chốt lời: **{ptp:,.0f}đ** | Cắt lỗ: **{psl:,.0f}đ**")
-________________________if sh > 0:
-____________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+________________________if tp_pct <= 2.5:
+____________________________st.warning(f"• 🎯 Chốt lời: **{ptp:,.0f}đ ({tp_pct:+.1f}%)** — ⚠️ *Giá đã sát TP, canh chốt từng phần!*")
 ________________________else:
-____________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
+____________________________st.write(f"• 🎯 Chốt lời: **{ptp:,.0f}đ ({tp_pct:+.1f}%)** — Dự kiến **~{est_t} phiên (T+{est_t})**")
+________________________st.write(f"• 🛡️ Trailing Stop: Chạm **{trail_be:,.0f}đ** kéo SL hòa vốn | Chạm **{trail_lock:,.0f}đ** khóa lãi trượt")
+________________________st.write(f"• 🛑 Cắt lỗ: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)** hoặc đóng cửa gãy MA20 / ST Đỏ")
+________________________if sh > 0:
+____________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+________________________else:
+____________________________st.write("• 💼 Đi vốn gợi ý: **0 CP** *(1 lô vượt mức cắt lỗ tối đa 2% NAV)*")
 ____________else:
 ________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
@@ -1002,7 +1015,7 @@ ________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"]
 ________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K"])
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val"])
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")

@@ -944,52 +944,53 @@ ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Đang chấ
 ________________r = f.result()
 ________________if r is not None: kq.append(r)
 ________stxt.text(f"✅ Hoàn tất phân tích {tong} mã!")
-________if kq:
-____________df_raw = pd.DataFrame(kq)
-____________adv, dec = df_raw[df_raw["Day_Chg"] > 0.1], df_raw[df_raw["Day_Chg"] < -0.1]
-____________n_adv, n_dec = len(adv), len(dec)
-____________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/max(float(dec["Vol_Num"].sum()),1.0)), 2) if n_dec > 0 else 1.0
-____________b1, b2, b3, b4 = st.columns(4)
-____________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
-____________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
-____________b3.metric("Đạt chuẩn SEPA / VCP", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP')])} / {len(df_raw)} mã", delta_color="off")
-____________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
-____________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
-____________show_top5 = True
-____________if is_market_storm:
-________________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Khuyến nghị giữ tiền mặt & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
-________________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
-____________if show_top5:
-________________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
-________________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
-________________if not df_picks.empty:
-____________________pcols = st.columns(len(df_picks))
-____________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
-________________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
-________________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
-________________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
-________________________with pcols[idx]:
-____________________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) — Alpha: {pr['Alpha (100đ)']}/100đ")
-____________________________st.write(f"• Giá TT: {pc:,.0f}đ | {pr['Khối ngoại (NN)']}")
-____________________________st.write(f"• Vùng mua: {pr['Vùng mua (đ)']}đ")
-____________________________st.write(f"• Chốt lời: {ptp:,.0f}đ | Cắt lỗ: {psl:,.0f}đ")
-____________________________if sh > 0:
-________________________________st.write(f"• Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)")
-____________________________else:
-________________________________st.write("• Đi vốn gợi ý: 0 CP (Vượt rủi ro 2% NAV cho 1 lô)")
-________________else:
-____________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
-____________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
-____________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
-____________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
-____________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
-____________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
-____________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
-____________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-____________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K"])
-____________st.dataframe(df_res, use_container_width=True, hide_index=True)
-____________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-____________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")
+________st.session_state.scan_kq = kq
+____if st.session_state.get("scan_kq"):
+________df_raw = pd.DataFrame(st.session_state.scan_kq)
+________adv, dec = df_raw[df_raw["Day_Chg"] > 0.1], df_raw[df_raw["Day_Chg"] < -0.1]
+________n_adv, n_dec = len(adv), len(dec)
+________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/max(float(dec["Vol_Num"].sum()),1.0)), 2) if n_dec > 0 else 1.0
+________b1, b2, b3, b4 = st.columns(4)
+________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
+________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
+________b3.metric("Đạt chuẩn SEPA / VCP", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP')])} / {len(df_raw)} mã", delta_color="off")
+________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
+________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
+________show_top5 = True
+________if is_market_storm:
+____________st.error(f"🚨 CẢNH BÁO BÃO THỊ TRƯỜNG ({n_adv} Tăng / {n_dec} Giảm — Bên bán áp đảo): Khuyến nghị giữ tiền mặt & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
+____________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
+________if show_top5:
+____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
+____________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
+____________if not df_picks.empty:
+________________pcols = st.columns(len(df_picks))
+________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
+____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
+____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+____________________with pcols[idx]:
+________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** — Alpha: **{pr['Alpha (100đ)']}/100đ**")
+________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {pr['Khối ngoại (NN)']}")
+________________________st.write(f"• Vùng mua: **{pr['Vùng mua (đ)']}đ**")
+________________________st.write(f"• Chốt lời: **{ptp:,.0f}đ** | Cắt lỗ: **{psl:,.0f}đ**")
+________________________if sh > 0:
+____________________________st.write(f"• Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
+________________________else:
+____________________________st.write("• Đi vốn gợi ý: **0 CP** *(Vượt rủi ro 2% NAV cho 1 lô)*")
+____________else:
+________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
+________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
+________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
+________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
+________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
+________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
+________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
+________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K"])
+________st.dataframe(df_res, use_container_width=True, hide_index=True)
+________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập & Chỉnh Sửa Trực Tiếp)")
 ____with st.form("form_them_ma"):

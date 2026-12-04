@@ -1028,4 +1028,6 @@ ____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc
 ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
 """
-exec('\n'.join((' ' * (len(l) - len(l.lstrip(chr(95))))) + l.lstrip(chr(95)) for l in raw_code.strip().splitlines()))
+code_to_run = '\n'.join((' ' * (len(l) - len(l.lstrip(chr(95))))) + l.lstrip(chr(95)) for l in raw_code.strip().splitlines())
+compile(code_to_run, 'app_v7.py', 'exec')
+exec(code_to_run)

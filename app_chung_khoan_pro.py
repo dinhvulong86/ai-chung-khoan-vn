@@ -12,9 +12,9 @@ from sklearn.metrics import mean_absolute_error
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V7.0 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V7.0 Pro)")
-st.markdown("Nâng cấp V7.0: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V7.1 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V7.1 Pro)")
+st.markdown("Nâng cấp V7.1: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
@@ -598,14 +598,16 @@ ____else:
 ________if is_vol_breakout: raw_alpha += 14.0
 ________elif is_good_entry: raw_alpha += 10.0
 ____# Điểm khối ngoại chuẩn hóa & Dư mua/bán (nếu thiếu dữ liệu RT thì tự quy đổi từ sức mạnh kỹ thuật)
-____if has_rt:
+____if has_rt and (abs(nn_net) > 0 or bid_ask != 1.0):
 ________if nn_pct_vol >= 8.0: raw_alpha += 12.0
 ________elif nn_pct_vol >= 2.0: raw_alpha += 7.0
 ________elif nn_pct_vol <= -8.0: raw_alpha -= 12.0
 ________if bid_ask >= 1.25: raw_alpha += 5.0
 ____else:
-________if is_sepa_stage2 and money_flow_confirmed: raw_alpha += 10.0
-________if "SOS" in vsa_pattern or "No Supply" in vsa_pattern: raw_alpha += 5.0
+________if cmf_val >= 0.12: raw_alpha += 8.0
+________elif cmf_val >= 0.05: raw_alpha += 4.0
+________if is_vcp or ("SOS" in vsa_pattern) or ("No Supply" in vsa_pattern): raw_alpha += 5.0
+________if is_sepa_stage2: raw_alpha += 4.0
 ____# Hệ thống điểm phạt rủi ro thực chiến
 ____fa_warn = ""
 ____if fund_info.get("roe") is not None and fund_info["roe"] < 0:
@@ -682,8 +684,10 @@ ____________days_held += 1
 ____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
 ____________equity_curve.append(curr_eq * (1 + daily_ret))
 ____________daily_strat_rets.append(daily_ret)
-____________# Trailing Stop: Dời cắt lỗ về điểm hòa vốn (+0.3% phí) khi lãi đạt >= 1.5 ATR
-____________if float(row['high']) >= entry_p + 1.5 * atr_entry:
+____________# Trailing Stop 2 nấc: Nấc 1 hòa vốn (+1.5 ATR), Nấc 2 khóa lãi trượt theo đỉnh (+2.2 ATR)
+____________if float(row['high']) >= entry_p + 2.2 * atr_entry:
+________________sl_p = max(sl_p, float(row['high']) - 1.5 * atr_entry)
+____________elif float(row['high']) >= entry_p + 1.5 * atr_entry:
 ________________sl_p = max(sl_p, entry_p * 1.003)
 ____________if days_held >= 2:
 ________________if float(row['low']) <= sl_p:

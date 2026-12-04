@@ -98,7 +98,7 @@ ____________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/a
 ____________df_gh = pd.read_csv(url_gh)
 ____________for _, r in df_gh.iterrows():
 ________________sym = str(r.get('CK', '')).strip().upper()
-________________if len(sym) != 3: continue
+________________if len(sym) != 3 and sym != "VNINDEX": continue
 ________________gia_tt = float(r.get('Gia') or 0)
 ________________if gia_tt <= 0: continue
 ________________nn_buy = float(r.get('NNMua') or 0)
@@ -323,6 +323,7 @@ ____return list(fallback_list)
 def get_vnindex_regime() -> dict:
 ____try:
 ________df_vn = get_stock_data("VNINDEX", days=350)
+________df_vn, _ = merge_realtime_iboard(df_vn, "VNINDEX", get_auto_realtime_iboard())
 ________if df_vn.empty or len(df_vn) < 55:
 ____________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Chưa đủ dữ liệu", "desc": "Đi vốn thận trọng theo từng mã.", "scale": 1.0, "mkt_ret": 0.0}
 ________df_vn = add_technical_indicators(df_vn).dropna()

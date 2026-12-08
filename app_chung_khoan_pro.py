@@ -117,7 +117,6 @@ ____except Exception:
 ________pass
 ____if len(auto_map) >= 20:
 ________return auto_map
-
 ____# 2. Tầng dự phòng tự động khi tắt máy tính: Gọi trực tiếp TCBS & VNDirect API
 ____headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
 ____try:
@@ -302,7 +301,6 @@ ____________'volume': vol_tt if vol_tt > 0 else float(df['volume'].iloc[-1])
 ________}])
 ________df = pd.concat([df, new_row], ignore_index=True)
 ____return df, rt
-
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
@@ -328,7 +326,6 @@ ________elif "UPCOM" in ex: res["exchange"] = "UPCOM"
 ____except Exception:
 ________pass
 ____return res
-
 @st.cache_data(ttl=600, show_spinner=False)
 def get_foreign_flow_api(symbol: str) -> float:
 ____sym = symbol.upper().strip()
@@ -343,7 +340,6 @@ ____________return buy_v - sell_v
 ____except Exception:
 ________pass
 ____return 0.0
-
 @st.cache_data(ttl=3600, show_spinner=False)
 def calculate_capm_metrics(df_stock: pd.DataFrame, exchange: str = "HOSE") -> dict:
 ____try:
@@ -394,7 +390,6 @@ ________else:
 ____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
 ____except Exception:
 ________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
-
 @st.cache_data(ttl=600, show_spinner=False)
 def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:
 ____# Lay chuoi boi canh chi so dung san (VNINDEX cho HOSE, HNXINDEX cho HNX, to hop cho UPCOM)
@@ -420,7 +415,6 @@ ____df_idx['Mkt_MA20'] = df_idx['close'].rolling(20).mean()
 ____df_idx['Mkt_Ret5'] = df_idx['close'].pct_change(5).fillna(0.0) * 100
 ____df_idx['Mkt_Dist_MA20'] = ((df_idx['close'] - df_idx['Mkt_MA20']) / df_idx['Mkt_MA20'].replace(0, np.nan)).fillna(0.0) * 100
 ____return df_idx[['time', 'Mkt_Ret5', 'Mkt_Dist_MA20']]
-
 def predict_t3_win_probability(df_clean: pd.DataFrame, exchange: str = "HOSE") -> tuple:
 ____# Huan luyen HistGradientBoosting + LogisticRegression tinh xac suat thang rong >= +2.5% tai T+3
 ____try:
@@ -475,14 +469,12 @@ ____df['BB_Lower'] = df['MA20'] - (2 * df['STD20'])
 ____df['Z_Score'] = (df['close'] - df['MA20']) / df['STD20'].replace(0, np.nan)
 ____df['Vol_MA20'] = df['volume'].rolling(window=20).mean()
 ____df['Vol_Ratio'] = (df['volume'] / df['Vol_MA20'].replace(0, np.nan)) * 100
-
 ____# Phóng đại khối lượng phiên hiện tại (Intraday Projected Volume) nếu đang trong giờ giao dịch
 ____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ____if not df.empty and str(df['time'].iloc[-1]) == today_str:
 ________vol_mult = get_intraday_vol_multiplier()
 ________if vol_mult > 1.0:
 ____________df.loc[df.index[-1], 'Vol_Ratio'] = float(df['Vol_Ratio'].iloc[-1]) * vol_mult
-
 ____df['Val_Bil'] = (df['close'] * df['volume']) / 1e9
 ____df['Avg_Val_20_Bil'] = df['Val_Bil'].rolling(window=20).mean()
 ____df['Ret_1D'] = df['close'].pct_change().fillna(0.0) * 100
@@ -642,14 +634,12 @@ ____"Cảng biển & Vận tải": ('GMD','HAH','VSC','VOS','VJC','HVN'),
 ____"Xây dựng & Đầu tư công": ('CTD','VCG','HHV','LCG','FCN','CII'),
 ____"Dệt may & Gỗ": ('TNG','VGT','MSH','PTB')
 }
-
 def get_stock_sector(symbol: str) -> str:
 ____sym = symbol.upper().strip()
 ____for sec, tickers in SECTOR_MAP.items():
 ________if sym in tickers:
 ____________return sec
 ____return "Khác"
-
 @st.cache_data(ttl=900, show_spinner=False)
 def get_dynamic_top_tickers(fallback_tuple: tuple) -> list:
 ____try:
@@ -668,7 +658,6 @@ ____________return [x[0] for x in valid[:115]]
 ____except Exception:
 ________pass
 ____return list(fallback_tuple)
-
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL", ai_prob_t3: float = 50.0, rs_20d: float = 0.0):
 ____if fund_info is None:
 ________fund_info = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
@@ -973,38 +962,73 @@ ____________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phi�
 ________elif vn_compass["status"] == "REBOUND":
 ____________st.warning(f"🟠 NHỊP HỒI KỸ THUẬT ({n_adv} Tăng / {n_dec} Giảm): Tự động hạ quy mô đi vốn gợi ý xuống 25% NAV để thăm dò an toàn các mã dẫn dắt.")
 ________if show_top5:
-____________st.markdown("### 🏆 TOP 5 CỔ PHIẾU ĐÁNG ĐẦU TƯ NHẤT (Xếp hạng theo Alpha Score & An toàn Rủi ro)")
-____________df_picks = df_raw[(df_raw["Is_Liquid"] == True) & (~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|SÁT GIÁ TRẦN|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))].sort_values(by=["Alpha (100đ)", "Điểm Số", "NN_Net_K"], ascending=[False, False, False]).head(5)
-____________if not df_picks.empty:
-________________pcols = st.columns(len(df_picks))
-________________for idx, (_, pr) in enumerate(df_picks.iterrows()):
+____________def _pick_diversified_top(df_cand: pd.DataFrame, sort_cols: list, max_per_sector: int = 2, top_n: int = 5) -> pd.DataFrame:
+________________df_s = df_cand.sort_values(by=sort_cols, ascending=[False]*len(sort_cols))
+________________picked, sec_cnt = [], {}
+________________for _, r in df_s.iterrows():
+____________________sec = str(r.get("Ngành", "Khác"))
+____________________if sec != "Khác" and sec_cnt.get(sec, 0) >= max_per_sector:
+________________________continue
+____________________picked.append(r)
+____________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1
+____________________if len(picked) >= top_n:
+________________________break
+________________return pd.DataFrame(picked)
+____________# HANG 1: TOP 5 LUOT SONG NGAN HAN (T+3 DEN T+5)
+____________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠN (T+3 ĐẾN T+5 — Ưu tiên Nổ Vol & Xác suất AI)")
+____________cond_short = (
+________________(df_raw["Is_Liquid"] == True) &
+________________(df_raw["Score_Short"] >= 68) &
+________________(df_raw["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")) &
+________________(df_raw["Giá hiện tại (đ)"] <= df_raw["Max_Buy_Short"])
+____________)
+____________df_picks_short = _pick_diversified_top(df_raw[cond_short], ["Score_Short", "AI_Prob_T3", "NN_Net_K"], max_per_sector=2, top_n=5)
+____________if not df_picks_short.empty:
+________________scols = st.columns(len(df_picks_short))
+________________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
 ____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
 ____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
-____________________with pcols[idx]:
+____________________with scols[idx]:
 ________________________tp_pct = ((ptp - pc) / pc) * 100
 ________________________sl_pct = ((psl - pc) / pc) * 100
 ________________________atr_v = max(float(pr["ATR_Val"]), 10.0)
-________________________est_days_atr = max(3, int(round((ptp - pc) / (atr_v * 0.55))))
-________________________bt_days = int(round(pr["Avg_Hold"])) if pr["Avg_Hold"] > 0 else est_days_atr
-________________________est_t = max(3, int(round((est_days_atr + bt_days) / 2)))
 ________________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
-________________________trail_lock = round_vn_tick(pc + 2.2 * atr_v, pr["Sàn"])
-________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** — Alpha: **{pr['Alpha (100đ)']}/100đ**")
-________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {pr['Khối ngoại (NN)']}")
-________________________st.write(f"• Vùng mua: **{pr['Vùng mua (đ)']}đ**")
-________________________if tp_pct <= 2.5:
-____________________________st.warning(f"• 🎯 Chốt lời: **{ptp:,.0f}đ ({tp_pct:+.1f}%)** — ⚠️ *Giá đã sát TP, canh chốt từng phần!*")
-________________________else:
-____________________________st.write(f"• 🎯 Chốt lời: **{ptp:,.0f}đ ({tp_pct:+.1f}%)** — Dự kiến **~{est_t} phiên (T+{est_t})**")
-________________________st.write(f"• 🛡️ Trailing Stop: Chạm **{trail_be:,.0f}đ** kéo SL hòa vốn | Chạm **{trail_lock:,.0f}đ** khóa lãi trượt")
-________________________st.write(f"• 🛑 Cắt lỗ: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)** hoặc đóng cửa gãy MA20 / ST Đỏ")
-________________________if sh > 0:
-____________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)")
-________________________else:
-____________________________st.write("• 💼 Đi vốn gợi ý: **0 CP** *(1 lô vượt mức cắt lỗ tối đa 2% NAV)*")
+________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm T+3: **{pr['Score_Short']}/100đ** ({pr['AI Xác suất T+3']})")
+________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | Vol: **{pr['Vol (%)']}** | {pr['Khối ngoại (NN)']}")
+________________________st.write(f"• Giá mua tối đa: **<= {pr['Max_Buy_Short']:,.0f}đ**")
+________________________st.write(f"• 🎯 Chốt lời T+3–T+5: **{ptp:,.0f}đ ({tp_pct:+.1f}%)**")
+________________________st.write(f"• 🛡️ Kéo hòa vốn: Khi chạm **{trail_be:,.0f}đ**")
+________________________st.write(f"• 🛑 Cắt lỗ nhanh: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)**")
+________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
 ____________else:
-________________st.info("Thị trường hiện chưa có mã hội tụ đủ điểm Alpha an toàn để mở mua mới.")
+________________st.info("Hiện chưa có mã nào hội tụ đủ xung lực dòng tiền + xác suất AI >= 65% để lướt sóng T+3 an toàn (Thà đứng ngoài còn hơn vào kèo yếu).")
+____________# HANG 2: TOP 5 SONG TRUNG HAN (3 TUAN - VAI THANG)
+____________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 Tuần – Vài Tháng | Chuẩn SEPA S2, VCP & Cơ bản tốt)")
+____________cond_swing = (
+________________(df_raw["Is_Liquid"] == True) &
+________________(df_raw["Score_Swing"] >= 65) &
+________________(~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))
+____________)
+____________df_picks_swing = _pick_diversified_top(df_raw[cond_swing], ["Score_Swing", "Alpha (100đ)", "NN_Net_K"], max_per_sector=2, top_n=5)
+____________if not df_picks_swing.empty:
+________________wcols = st.columns(len(df_picks_swing))
+________________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
+____________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
+____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+____________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+____________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
+____________________with wcols[idx]:
+________________________tp_pct_w = ((ptp_w - pc) / pc) * 100
+________________________sl_pct_w = ((psl_w - pc) / pc) * 100
+________________________st.info(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm Trung hạn: **{pr['Score_Swing']}/100đ** ({pr['SEPA / VCP']})")
+________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {roe_txt} | RS20: **{pr['RS (20P)']}**")
+________________________st.write(f"• Vùng gom nền: **{pr['Vùng mua (đ)']}đ**")
+________________________st.write(f"• 🎯 Mục tiêu sóng lớn: **{ptp_w:,.0f}đ ({tp_pct_w:+.1f}%)**")
+________________________st.write(f"• 🛑 Cắt lỗ đóng cửa: Thủng **{psl_w:,.0f}đ ({sl_pct_w:.1f}%)** cuối ngày")
+________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh_w:,} CP** (~{(sh_w * pc)/1e6:,.1f}tr)" if sh_w > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
+____________else:
+________________st.info("Chưa có cổ phiếu đạt chuẩn cấu trúc SEPA Stage 2 & nền tảng cơ bản để nắm giữ trung hạn.")
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
@@ -1012,7 +1036,7 @@ ________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"]
 ________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val"])
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")

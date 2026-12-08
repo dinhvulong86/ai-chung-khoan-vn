@@ -148,6 +148,14 @@ ____end_ts = int(now_vn.timestamp())
 ____start_ts = int((now_vn - timedelta(days=days)).timestamp())
 ____sym = symbol.upper().strip()
 ____df = pd.DataFrame()
+____# Hỗ trợ ánh xạ mã chỉ số chuẩn xác cho cả VNINDEX và HNXINDEX
+____is_index = sym in ["VNINDEX", "HNXINDEX", "VN30", "HNX30"]
+____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
+________if df_check.empty or len(df_check) < 5 or is_index:
+____________return False
+________rets = df_check['close'].pct_change().abs().dropna()
+________# Biên độ tối đa sàn UPCOM là 15%, nếu có phiên biến động > 16.5% là dấu hiệu dữ liệu chưa/lệch điều chỉnh cổ tức
+________return bool((rets > 0.165).any())
 ____try:
 ________url_vci = "https://trading." + "vietcap.com.vn/api/chart/OHLCChart/gap"
 ________payload_vci = {"timeFrame": "ONE_DAY", "symbols": [sym], "to": end_ts, "countBack": min(int(days * 0.75), 1000)}
@@ -156,7 +164,7 @@ ________res_vci = requests.post(url_vci, json=payload_vci, headers=headers_vci, 
 ________if isinstance(res_vci, list) and len(res_vci) > 0:
 ____________d = res_vci[0]
 ____________if isinstance(d, dict) and d.get('t') and len(d.get('t')) >= 30:
-________________df = pd.DataFrame({
+________________df_tmp = pd.DataFrame({
 ____________________'time': pd.to_datetime(pd.to_numeric(d.get('t')), unit='s').strftime('%Y-%m-%d'),
 ____________________'open': pd.to_numeric(d.get('o'), errors='coerce'),
 ____________________'high': pd.to_numeric(d.get('h'), errors='coerce'),
@@ -164,21 +172,23 @@ ____________________'low': pd.to_numeric(d.get('l'), errors='coerce'),
 ____________________'close': pd.to_numeric(d.get('c'), errors='coerce'),
 ____________________'volume': pd.to_numeric(d.get('v'), errors='coerce')
 ________________})
-________________if sym != "VNINDEX":
+________________if not is_index:
 ____________________for col in ['open', 'high', 'low', 'close']:
-________________________if df[col].iloc[-1] < 1000:
-____________________________df[col] = df[col] * 1000
-________________df = df.dropna().sort_values('time').reset_index(drop=True)
+________________________if df_tmp[col].iloc[-1] < 1000:
+____________________________df_tmp[col] = df_tmp[col] * 1000
+________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
+________________if not _has_dividend_anomaly(df_tmp):
+____________________df = df_tmp
 ____except Exception:
 ________pass
 ____if df.empty:
 ________try:
-____________ep_dnse = "/chart-api/v2/ohlcs/index" if sym == "VNINDEX" else "/chart-api/v2/ohlcs/stock"
+____________ep_dnse = "/chart-api/v2/ohlcs/index" if is_index else "/chart-api/v2/ohlcs/stock"
 ____________url_dnse = "https://services." + "entrade.com.vn" + ep_dnse
 ____________params_dnse = {"symbol": sym, "resolution": "1D", "from": start_ts, "to": end_ts}
 ____________res_dnse = requests.get(url_dnse, params=params_dnse, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
 ____________if isinstance(res_dnse, dict) and res_dnse.get('t') and len(res_dnse.get('t')) >= 30:
-________________df = pd.DataFrame({
+________________df_tmp = pd.DataFrame({
 ____________________'time': pd.to_datetime(pd.to_numeric(res_dnse.get('t')), unit='s').strftime('%Y-%m-%d'),
 ____________________'open': pd.to_numeric(res_dnse.get('o'), errors='coerce'),
 ____________________'high': pd.to_numeric(res_dnse.get('h'), errors='coerce'),
@@ -186,21 +196,23 @@ ____________________'low': pd.to_numeric(res_dnse.get('l'), errors='coerce'),
 ____________________'close': pd.to_numeric(res_dnse.get('c'), errors='coerce'),
 ____________________'volume': pd.to_numeric(res_dnse.get('v'), errors='coerce')
 ________________})
-________________if sym != "VNINDEX":
+________________if not is_index:
 ____________________for col in ['open', 'high', 'low', 'close']:
-________________________if df[col].iloc[-1] < 1000:
-____________________________df[col] = df[col] * 1000
-________________df = df.dropna().sort_values('time').reset_index(drop=True)
+________________________if df_tmp[col].iloc[-1] < 1000:
+____________________________df_tmp[col] = df_tmp[col] * 1000
+________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
+________________if not _has_dividend_anomaly(df_tmp):
+____________________df = df_tmp
 ________except Exception:
 ____________pass
-____if df.empty and sym != "VNINDEX":
+____if df.empty and not is_index:
 ________try:
 ____________url_sim = "https://api." + f"simplize.vn/api/historical/quote/prices/{sym}?page=0&size={min(int(days * 0.75), 1000)}"
 ____________res_sim = requests.get(url_sim, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
 ____________items = res_sim.get('data', [])
 ____________if isinstance(items, list) and len(items) >= 30:
 ________________raw_df = pd.DataFrame(items)
-________________df = pd.DataFrame({
+________________df_tmp = pd.DataFrame({
 ____________________'time': pd.to_datetime(raw_df.get('date'), unit='s').dt.strftime('%Y-%m-%d'),
 ____________________'open': pd.to_numeric(raw_df.get('priceOpen'), errors='coerce'),
 ____________________'high': pd.to_numeric(raw_df.get('priceHigh'), errors='coerce'),
@@ -209,15 +221,16 @@ ____________________'close': pd.to_numeric(raw_df.get('priceClose'), errors='coe
 ____________________'volume': pd.to_numeric(raw_df.get('totalVolume'), errors='coerce')
 ________________})
 ________________for col in ['open', 'high', 'low', 'close']:
-____________________if df[col].iloc[-1] < 1000:
-________________________df[col] = df[col] * 1000
-________________df = df.dropna().sort_values('time').reset_index(drop=True)
+____________________if df_tmp[col].iloc[-1] < 1000:
+________________________df_tmp[col] = df_tmp[col] * 1000
+________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
+________________df = df_tmp
 ________except Exception:
 ____________pass
 ____if df.empty:
 ________try:
 ____________start_date = (now_vn - timedelta(days=days)).strftime('%Y-%m-%d')
-____________ticker_vn = "^VNINDEX" if sym == "VNINDEX" else (sym if sym.endswith(".VN") else f"{sym}.VN")
+____________ticker_vn = "^VNINDEX" if sym == "VNINDEX" else ("^HNX" if sym == "HNXINDEX" else (sym if sym.endswith(".VN") else f"{sym}.VN"))
 ____________df_yf = yf.download(ticker_vn, start=start_date, end=today_str, progress=False, auto_adjust=True)
 ____________if df_yf is not None and not df_yf.empty:
 ________________if isinstance(df_yf.columns, pd.MultiIndex):
@@ -231,122 +244,38 @@ ____________________df_yf[col] = pd.to_numeric(df_yf[col], errors='coerce')
 ________________df = df_yf.dropna().sort_values('time').reset_index(drop=True)
 ________except Exception:
 ____________pass
+____# Chống sập chỉ báo nếu nguồn cuối vẫn dính nến chia cổ tức: nội suy mượt các phiên lệch > 16.5%
+____if not df.empty and not is_index and len(df) >= 5:
+________pct_jump = df['close'].pct_change().abs()
+________bad_idx = df.index[pct_jump > 0.165].tolist()
+________for idx in bad_idx:
+____________if idx > 0:
+________________ratio_adj = float(df.loc[idx - 1, 'close']) / max(float(df.loc[idx, 'open']), 1.0)
+________________if ratio_adj > 1.15 or ratio_adj < 0.85:
+____________________for c_col in ['open', 'high', 'low', 'close']:
+________________________df.loc[:idx - 1, c_col] = df.loc[:idx - 1, c_col] / ratio_adj
 ____return df
-def merge_realtime_iboard(df: pd.DataFrame, symbol: str, iboard_data: dict) -> tuple:
-____rt_info = None
-____if iboard_data and symbol in iboard_data and not df.empty:
-________rt_info = iboard_data[symbol]
-________today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
-________if rt_info["volume"] > 0:
-____________if df['time'].iloc[-1] == today_str:
-________________df.loc[df.index[-1], 'close'] = rt_info['close']
-________________df.loc[df.index[-1], 'high'] = max(float(df['high'].iloc[-1]), rt_info['high'])
-________________df.loc[df.index[-1], 'low'] = min(float(df['low'].iloc[-1]), rt_info['low'])
-________________df.loc[df.index[-1], 'volume'] = max(float(df['volume'].iloc[-1]), rt_info['volume'])
-____________else:
-________________new_row = pd.DataFrame([{'time': today_str, 'open': rt_info['tc'], 'high': rt_info['high'], 'low': rt_info['low'], 'close': rt_info['close'], 'volume': rt_info['volume']}])
-________________df = pd.concat([df, new_row], ignore_index=True)
-____return df, rt_info
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_fundamental_ratios(symbol: str) -> dict:
-____sym = symbol.upper().strip()
-____info = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
-____try:
-________url_tcbs = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/ticker/{sym}/overview"
-________res = requests.get(url_tcbs, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
-________if isinstance(res, dict):
-____________ex_raw = str(res.get("exchange", "HOSE")).upper()
-____________if "HNX" in ex_raw:
-________________info["exchange"] = "HNX"
-____________elif "UPCOM" in ex_raw:
-________________info["exchange"] = "UPCOM"
-____________if res.get("roe") is not None:
-________________info["roe"] = round(float(res["roe"]) * 100, 1)
-____________if res.get("pe") is not None:
-________________info["pe"] = round(float(res["pe"]), 1)
-____________if res.get("pb") is not None:
-________________info["pb"] = round(float(res["pb"]), 2)
-____________if res.get("debtOnEquity") is not None:
-________________info["de"] = round(float(res["debtOnEquity"]), 2)
-____________if res.get("currentRatio") is not None:
-________________info["cr"] = round(float(res["currentRatio"]), 2)
-____except Exception:
-________pass
-____return info
-@st.cache_data(ttl=300, show_spinner=False)
-def get_foreign_flow_api(symbol: str) -> float:
-____sym = symbol.upper().strip()
-____try:
-________url_f = "https://apipubaws." + f"tcbs.com.vn/stock-insight/v1/intraday/{sym}/his/paging?page=0&size=1"
-________res = requests.get(url_f, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
-________items = res.get('data', [])
-________if items and isinstance(items, list):
-____________fb = float(items[0].get('fBuyVol', 0) or 0)
-____________fs = float(items[0].get('fSellVol', 0) or 0)
-____________if fb > 0 or fs > 0:
-________________return fb - fs
-____except Exception:
-________pass
-____return 0.0
-@st.cache_data(ttl=3600, show_spinner=False)
-def calculate_capm_metrics(df_stock: pd.DataFrame) -> dict:
-____try:
-________df_mkt = get_stock_data("VNINDEX", days=400)
-________if df_mkt.empty or len(df_mkt) < 60:
-____________return {"beta": 1.0, "rs_20d": 0.0}
-________merged = pd.merge(df_stock[['time', 'close']], df_mkt[['time', 'close']], on='time', suffixes=('_s', '_m'))
-________if len(merged) < 60:
-____________return {"beta": 1.0, "rs_20d": 0.0}
-________ret_s = merged['close_s'].pct_change().dropna()
-________ret_m = merged['close_m'].pct_change().dropna()
-________cov = np.cov(ret_s, ret_m).item(1)
-________var_m = np.var(ret_m)
-________beta = round(float(cov / var_m), 2) if var_m > 0 else 1.0
-________s_20 = (merged['close_s'].iloc[-1] / merged['close_s'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
-________m_20 = (merged['close_m'].iloc[-1] / merged['close_m'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
-________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1)}
-____except Exception:
-________return {"beta": 1.0, "rs_20d": 0.0}
-@st.cache_data(ttl=600, show_spinner=False)
-def get_dynamic_top_tickers(fallback_list):
-____try:
-________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
-________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
-________items = res.get('data', [])
-________tickers = [x['ticker'] for x in items if x.get('ticker') and len(x['ticker']) == 3]
-________if len(tickers) >= 30:
-____________return tickers
-____except Exception:
-________pass
-____return list(fallback_list)
-@st.cache_data(ttl=300, show_spinner=False)
-def get_vnindex_regime() -> dict:
-____try:
-________df_vn = get_stock_data("VNINDEX", days=350)
-________df_vn, _ = merge_realtime_iboard(df_vn, "VNINDEX", get_auto_realtime_iboard())
-________if df_vn.empty or len(df_vn) < 55:
-____________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Chưa đủ dữ liệu", "desc": "Đi vốn thận trọng theo từng mã.", "scale": 1.0, "mkt_ret": 0.0}
-________df_vn = add_technical_indicators(df_vn).dropna()
-________last = df_vn.iloc[-1]
-________vn_close = float(last['close'])
-________vn_ma20 = float(last['MA20'])
-________vn_st = int(last['ST_Dir'])
-________vn_adx = float(last['ADX'])
-________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
-________vn_prev_close = float(df_vn['close'].iloc[-2])
-________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
-________if vn_chg_pct <= -1.5:
-____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
-________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
-____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
-________elif vn_st == -1 and vn_close < vn_ma20:
-____________if vn_chg_pct >= 0.5:
-________________return {"status": "REBOUND", "label": f"🟠 LA BÀN VN-INDEX: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2)}
-____________return {"status": "BEAR", "label": f"🔴 LA BÀN VN-INDEX: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
-________else:
-____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
-____except Exception:
-________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
+def get_intraday_vol_multiplier() -> float:
+____"""Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)"""
+____now_vn = datetime.utcnow() + timedelta(hours=7)
+____if now_vn.weekday() >= 5:
+________return 1.0
+____mins_from_midnight = now_vn.hour * 60 + now_vn.minute
+____# Phiên sáng: 09:15 (555p) -> 11:30 (690p) = 135 phút
+____# Phiên chiều: 13:00 (780p) -> 14:30 (870p) = 90 phút. Tổng khớp lệnh liên tục = 225 phút
+____if mins_from_midnight < 555:
+________return 1.0
+____elif 555 <= mins_from_midnight <= 690:
+________elapsed = max(mins_from_midnight - 555, 10)
+____elif 690 < mins_from_midnight < 780:
+________elapsed = 135
+____elif 780 <= mins_from_midnight <= 870:
+________elapsed = 135 + (mins_from_midnight - 780)
+____else:
+________return 1.0
+____# Giảm nhẹ 10% hệ số khuếch đại đầu phiên sáng để tránh nhiễu lệnh ATO
+____raw_mult = 225.0 / float(elapsed)
+____return round(min(raw_mult * 0.90, 8.0), 2) if elapsed < 60 else round(min(raw_mult, 4.5), 2)
 def add_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
 ____df = df.copy()
 ____df['MA20'] = df['close'].rolling(window=20).mean()
@@ -359,18 +288,24 @@ ____df['BB_Lower'] = df['MA20'] - (2 * df['STD20'])
 ____df['Z_Score'] = (df['close'] - df['MA20']) / df['STD20'].replace(0, np.nan)
 ____df['Vol_MA20'] = df['volume'].rolling(window=20).mean()
 ____df['Vol_Ratio'] = (df['volume'] / df['Vol_MA20'].replace(0, np.nan)) * 100
+
+____# Phóng đại khối lượng phiên hiện tại (Intraday Projected Volume) nếu đang trong giờ giao dịch
+____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
+____if not df.empty and str(df['time'].iloc[-1]) == today_str:
+________vol_mult = get_intraday_vol_multiplier()
+________if vol_mult > 1.0:
+____________df.loc[df.index[-1], 'Vol_Ratio'] = float(df['Vol_Ratio'].iloc[-1]) * vol_mult
+
 ____df['Val_Bil'] = (df['close'] * df['volume']) / 1e9
 ____df['Avg_Val_20_Bil'] = df['Val_Bil'].rolling(window=20).mean()
 ____df['Ret_1D'] = df['close'].pct_change().fillna(0.0) * 100
 ____df['Dist_MA20_Pct'] = ((df['close'] - df['MA20']) / df['MA20'].replace(0, np.nan)) * 100
-____# Chỉ báo CMF (20) thay cho OBV thuần túy
 ____hl_diff = (df['high'] - df['low']).replace(0, np.nan)
 ____mf_mult = (((df['close'] - df['low']) - (df['high'] - df['close'])) / hl_diff).fillna(0.0)
 ____mf_vol = mf_mult * df['volume']
 ____df['CMF_20'] = mf_vol.rolling(window=20).sum() / df['volume'].rolling(window=20).sum().replace(0, np.nan)
 ____df['AD_Line'] = mf_vol.cumsum()
 ____df['AD_MA20'] = df['AD_Line'].rolling(window=20).mean()
-____# Độ co hẹp biến động VCP (20P -> 10P -> 5P)
 ____rng_20 = (df['high'].rolling(20).max() - df['low'].rolling(20).min()) / df['low'].rolling(20).min().replace(0, np.nan)
 ____rng_10 = (df['high'].rolling(10).max() - df['low'].rolling(10).min()) / df['low'].rolling(10).min().replace(0, np.nan)
 ____rng_5 = (df['high'].rolling(5).max() - df['low'].rolling(5).min()) / df['low'].rolling(5).min().replace(0, np.nan)

@@ -1014,11 +1014,20 @@ ________return None
 def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_lo: float, chot_loi: float):
 ____df_hist = get_stock_data(ma_cp, days=90)
 ____if df_hist.empty: return gia_vao, "⏳ ĐANG NẮM GIỮ", "-"
+____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ____for _, r in df_hist[df_hist['time'] >= ngay_vao].iterrows():
-________if float(r['high']) >= chot_loi and float(r['low']) <= cat_lo: return float(r['close']), "⚠️ CHẠM CẢ 2", r['time']
-________elif float(r['high']) >= chot_loi: return chot_loi, "🎉 ĐẠT CHỐT LỜI", r['time']
-________elif float(r['low']) <= cat_lo: return cat_lo, "🛑 CHẠM CẮT LỖ", r['time']
-____return float(df_hist['close'].iloc[-1]), "⏳ ĐANG NẮM GIỮ", "-"
+________is_closed_day = (str(r['time']) < today_str)
+________# 1. Chot loi khi gia cao nhat trong phien cham muc tieu
+________if float(r['high']) >= chot_loi:
+____________return chot_loi, "🎉 ĐẠT CHỐT LỜI", r['time']
+________# 2. Cat lo: Kich hoat theo gia dong cua cuoi ngay (hoac thung qua sau >1.5% ngay trong phien)
+________if float(r['low']) <= cat_lo * 0.985:
+____________return round(cat_lo * 0.985, 0), "🛑 THỦNG SÂU CẮT LỖ", r['time']
+________if is_closed_day and float(r['close']) <= cat_lo:
+____________return float(r['close']), "🛑 ĐÓNG CỬA THỦNG CẮT LỖ", r['time']
+____curr_c = float(df_hist['close'].iloc[-1])
+____warn_sl = "⚠️ SÁT MỐC CẮT LỖ" if curr_c <= cat_lo * 1.015 else "⏳ ĐANG NẮM GIỮ"
+____return curr_c, warn_sl, "-"
 DEFAULT_TOP_125 = ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS','ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB','CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','HPG','HSG','NKG','VGS','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','GEG','NT2','PC1','REE','GEX','FPT','CMG','ELC','CTR','VGI','DGC','DCM','DPM','CSV','LAS','GVR','PHR','DRC','MWG','MSN','PNJ','DGW','FRT','VNM','SAB','KDC','MCH','PAN','DBC','BAF','HAG','ANV','VHC','GMD','HAH','VSC','VOS','VJC','HVN','CTD','VCG','HHV','LCG','FCN','CII','KSB','HT1','TNG','VGT','MSH','VCS','PTB')
 DANH_MUC_NHOM = {
 ____"🌐 Top Cổ phiếu Sôi động nhất Thị trường (Động)": "DYNAMIC",

@@ -1210,19 +1210,26 @@ ____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP
 ____________st.success(f"Đã lưu lệnh {ma_luu}!")
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
-________edited_df = st.data_editor(df_edit, num_rows="dynamic", use_container_width=True, key="editor_nk")
-________st.session_state.nhat_ky_lenh = edited_df.to_dict('records')
+________edited_df = st.data_editor(
+____________df_edit,
+____________num_rows="dynamic",
+____________use_container_width=True,
+____________key="editor_nk"
+________)
+________if st.button("💾 Lưu & Cập nhật tính toán bảng Nhật ký"):
+____________st.session_state.nhat_ky_lenh = edited_df.to_dict('records')
+____________st.rerun()
 ________bang_cd = []
-________for it in st.session_state.nhat_ky_lenh:
+________for it in edited_df.to_dict('records'):
 ____________mc = str(it.get("Mã CP", "")).upper().strip()
 ____________gv = float(it.get("Giá vào (đ)", 0) or 0)
 ____________if not mc or gv <= 0: continue
 ____________gdt = float(it.get("Giá đóng tay (đ)", 0) or 0)
 ____________if gdt > 0:
-________________gk, kq_nk, nd = gdt, ("✅ CHỐT LÃI" if ((gdt-gv)/gv*100-0.3)>0 else "🔻 CẮT LỖ"), str(it.get("Ngày đóng", ""))
+________________gk, kq_nk, nd = gdt, ("✅ CHỐT LÃI" if ((gdt-gv)/gv*100-0.45)>0 else "🔻 CẮT LỖ"), str(it.get("Ngày đóng", ""))
 ____________else:
 ________________gk, kq_nk, nd = check_journal_trade_history(mc, str(it.get("Ngày vào", "")), gv, float(it.get("Cắt lỗ (đ)", 0) or 0), float(it.get("Chốt lời (đ)", 0) or 0))
-____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (%)": f"{((gk-gv)/gv)*100-0.3:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
+____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (%)": f"{((gk-gv)/gv)*100-0.45:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
 ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
 """

@@ -12,9 +12,9 @@ from sklearn.metrics import accuracy_score
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V7.1 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V7.1 Pro)")
-st.markdown("Nâng cấp V7.1: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V8.0 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V8.0 Pro)")
+st.markdown("Nâng cấp V8.0: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()

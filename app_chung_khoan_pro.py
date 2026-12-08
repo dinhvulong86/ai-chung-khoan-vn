@@ -277,6 +277,96 @@ ____# Giảm nhẹ 10% hệ số khuếch đại đầu phiên sáng để trán
 ____raw_mult = 225.0 / float(elapsed)
 ____return round(min(raw_mult * 0.90, 8.0), 2) if elapsed < 60 else round(min(raw_mult, 4.5), 2)
 @st.cache_data(ttl=300, show_spinner=False)
+def merge_realtime_iboard(df_hist: pd.DataFrame, symbol: str, iboard_data: dict) -> tuple:
+____if df_hist.empty or not iboard_data or symbol not in iboard_data:
+________return df_hist, None
+____rt = iboard_data[symbol]
+____df = df_hist.copy()
+____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
+____gia_tt = float(rt["close"])
+____cao_tt = max(float(rt["high"]), gia_tt)
+____thap_tt = min(float(rt["low"]), gia_tt) if float(rt["low"]) > 0 else gia_tt
+____vol_tt = float(rt["volume"])
+____tc_tt = float(rt["tc"]) if float(rt["tc"]) > 0 else float(df['close'].iloc[-1])
+____if str(df['time'].iloc[-1]) == today_str:
+________df.loc[df.index[-1], 'close'] = gia_tt
+________df.loc[df.index[-1], 'high'] = max(float(df['high'].iloc[-1]), cao_tt)
+________df.loc[df.index[-1], 'low'] = min(float(df['low'].iloc[-1]), thap_tt)
+________if vol_tt > 0:
+____________df.loc[df.index[-1], 'volume'] = max(float(df['volume'].iloc[-1]), vol_tt)
+____else:
+________new_row = pd.DataFrame([{
+____________'time': today_str, 'open': tc_tt, 'high': cao_tt,
+____________'low': thap_tt, 'close': gia_tt,
+____________'volume': vol_tt if vol_tt > 0 else float(df['volume'].iloc[-1])
+________}])
+________df = pd.concat([df, new_row], ignore_index=True)
+____return df, rt
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_fundamental_ratios(symbol: str) -> dict:
+____sym = symbol.upper().strip()
+____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
+____try:
+________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
+________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+________if isinstance(data, list) and len(data) > 0:
+____________latest = data[0]
+____________if latest.get("roe") is not None: res["roe"] = round(float(latest["roe"]) * 100, 1)
+____________if latest.get("priceToEarning") is not None: res["pe"] = round(float(latest["priceToEarning"]), 1)
+____________if latest.get("priceToBook") is not None: res["pb"] = round(float(latest["priceToBook"]), 2)
+____________if latest.get("debtOnEquity") is not None: res["de"] = round(float(latest["debtOnEquity"]), 2)
+____________if latest.get("currentPayment") is not None: res["cr"] = round(float(latest["currentPayment"]), 2)
+____except Exception:
+________pass
+____try:
+________url_ov = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/ticker/{sym}/overview"
+________ov = requests.get(url_ov, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________ex = str(ov.get("exchange", "")).upper()
+________if "HNX" in ex: res["exchange"] = "HNX"
+________elif "UPCOM" in ex: res["exchange"] = "UPCOM"
+____except Exception:
+________pass
+____return res
+
+@st.cache_data(ttl=600, show_spinner=False)
+def get_foreign_flow_api(symbol: str) -> float:
+____sym = symbol.upper().strip()
+____try:
+________url = "https://apipubaws." + f"tcbs.com.vn/stock-insight/v1/intraday/{sym}/investor/his/paging?page=0&size=5&headIndex=-1"
+________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________items = res.get("data", [])
+________if items and isinstance(items, list):
+____________buy_v = float(items[0].get("foreignBuyVolume") or 0)
+____________sell_v = float(items[0].get("foreignSellVolume") or 0)
+____________return buy_v - sell_v
+____except Exception:
+________pass
+____return 0.0
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def calculate_capm_metrics(df_stock: pd.DataFrame, exchange: str = "HOSE") -> dict:
+____try:
+________ex_up = exchange.upper()
+________idx_sym = "HNXINDEX" if ex_up == "HNX" else "VNINDEX"
+________df_mkt = get_stock_data(idx_sym, days=400)
+________if df_mkt.empty or len(df_mkt) < 60:
+____________df_mkt = get_stock_data("VNINDEX", days=400)
+________if df_mkt.empty or len(df_mkt) < 60:
+____________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": idx_sym}
+________merged = pd.merge(df_stock[['time', 'close']], df_mkt[['time', 'close']], on='time', suffixes=('_s', '_m'))
+________if len(merged) < 60:
+____________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": idx_sym}
+________ret_s = merged['close_s'].pct_change().dropna()
+________ret_m = merged['close_m'].pct_change().dropna()
+________cov = np.cov(ret_s, ret_m).item(1)
+________var_m = np.var(ret_m)
+________beta = round(float(cov / var_m), 2) if var_m > 0 else 1.0
+________s_20 = (merged['close_s'].iloc[-1] / merged['close_s'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
+________m_20 = (merged['close_m'].iloc[-1] / merged['close_m'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
+________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1), "idx_sym": idx_sym}
+____except Exception:
+________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
 def get_vnindex_regime() -> dict:
 ____try:
 ________df_vn = get_stock_data("VNINDEX", days=350)

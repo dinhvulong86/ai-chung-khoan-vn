@@ -6,9 +6,9 @@ import requests
 import yfinance as yf
 from datetime import datetime, timedelta
 from sklearn.preprocessing import StandardScaler
-from sklearn.neural_network import MLPRegressor
-from sklearn.linear_model import Ridge
-from sklearn.metrics import mean_absolute_error
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -276,6 +276,103 @@ ________return 1.0
 ____# Giảm nhẹ 10% hệ số khuếch đại đầu phiên sáng để tránh nhiễu lệnh ATO
 ____raw_mult = 225.0 / float(elapsed)
 ____return round(min(raw_mult * 0.90, 8.0), 2) if elapsed < 60 else round(min(raw_mult, 4.5), 2)
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vnindex_regime() -> dict:
+____try:
+________df_vn = get_stock_data("VNINDEX", days=350)
+________df_vn, _ = merge_realtime_iboard(df_vn, "VNINDEX", get_auto_realtime_iboard())
+________if df_vn.empty or len(df_vn) < 55:
+____________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Chưa đủ dữ liệu", "desc": "Đi vốn thận trọng theo từng mã.", "scale": 1.0, "mkt_ret": 0.0}
+________df_vn = add_technical_indicators(df_vn).dropna()
+________last = df_vn.iloc[-1]
+________vn_close = float(last['close'])
+________vn_ma20 = float(last['MA20'])
+________vn_st = int(last['ST_Dir'])
+________vn_adx = float(last['ADX'])
+________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
+________vn_prev_close = float(df_vn['close'].iloc[-2])
+________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
+________if vn_chg_pct <= -1.5:
+____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
+____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+________elif vn_st == -1 and vn_close < vn_ma20:
+____________if vn_chg_pct >= 0.5:
+________________return {"status": "REBOUND", "label": f"🟠 LA BÀN VN-INDEX: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "BEAR", "label": f"🔴 LA BÀN VN-INDEX: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+________else:
+____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
+____except Exception:
+________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
+
+@st.cache_data(ttl=600, show_spinner=False)
+def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:
+____# Lay chuoi boi canh chi so dung san (VNINDEX cho HOSE, HNXINDEX cho HNX, to hop cho UPCOM)
+____ex_up = exchange.upper()
+____df_vn = get_stock_data("VNINDEX", days=days)
+____if ex_up == "HOSE" or df_vn.empty:
+________df_idx = df_vn
+____elif ex_up == "HNX":
+________df_hnx = get_stock_data("HNXINDEX", days=days)
+________df_idx = df_hnx if not df_hnx.empty else df_vn
+____else:
+________df_hnx = get_stock_data("HNXINDEX", days=days)
+________if not df_hnx.empty and not df_vn.empty:
+____________m = pd.merge(df_vn[['time', 'close']], df_hnx[['time', 'close']], on='time', suffixes=('_v', '_h'))
+____________m['close'] = 0.6 * m['close_v'] + 0.4 * m['close_h']
+____________df_idx = m[['time', 'close']]
+________else:
+____________df_idx = df_vn
+____if df_idx.empty or len(df_idx) < 30:
+________return pd.DataFrame(columns=['time', 'Mkt_Ret5', 'Mkt_Dist_MA20'])
+____df_idx = df_idx.copy()
+____df_idx['Mkt_MA20'] = df_idx['close'].rolling(20).mean()
+____df_idx['Mkt_Ret5'] = df_idx['close'].pct_change(5).fillna(0.0) * 100
+____df_idx['Mkt_Dist_MA20'] = ((df_idx['close'] - df_idx['Mkt_MA20']) / df_idx['Mkt_MA20'].replace(0, np.nan)).fillna(0.0) * 100
+____return df_idx[['time', 'Mkt_Ret5', 'Mkt_Dist_MA20']]
+
+def predict_t3_win_probability(df_clean: pd.DataFrame, exchange: str = "HOSE") -> tuple:
+____# Huan luyen HistGradientBoosting + LogisticRegression tinh xac suat thang rong >= +2.5% tai T+3
+____try:
+________df_ctx = get_market_context_series(exchange=exchange, days=len(df_clean) + 120)
+________df_m = pd.merge(df_clean, df_ctx, on='time', how='left')
+________df_m['Mkt_Ret5'] = df_m['Mkt_Ret5'].fillna(0.0)
+________df_m['Mkt_Dist_MA20'] = df_m['Mkt_Dist_MA20'].fillna(0.0)
+________df_m['Stock_Ret5'] = df_m['close'].pct_change(5).fillna(0.0) * 100
+________df_m['RS_5D'] = df_m['Stock_Ret5'] - df_m['Mkt_Ret5']
+________df_m['CMF_Safe'] = df_m['CMF_20'].fillna(0.0)
+________features = ['Ret_1D', 'Dist_MA20_Pct', 'Vol_Ratio', 'RSI', 'MFI', 'ADX', 'Z_Score', 'CMF_Safe', 'Close_Pos', 'Mkt_Ret5', 'Mkt_Dist_MA20', 'RS_5D']
+________fut_close_3 = df_m['close'].shift(-3)
+________fut_min_3 = df_m['low'].rolling(3).min().shift(-3)
+________ret_3d = (fut_close_3 - df_m['close']) / df_m['close']
+________dd_3d = (fut_min_3 - df_m['close']) / df_m['close']
+________target = ((ret_3d >= 0.025) & (dd_3d > -0.035)).astype(int)
+________valid_mask = df_m[features].notna().all(axis=1) & fut_close_3.notna()
+________X_full = df_m.loc[valid_mask, features].values
+________y_full = target.loc[valid_mask].values
+________if len(X_full) < 80 or len(np.unique(y_full)) < 2:
+____________return 50.0, False, "➖ Thiếu mẫu AI"
+________split_idx = int(len(X_full) * 0.8)
+________scaler = StandardScaler().fit(X_full[:split_idx])
+________X_tr = scaler.transform(X_full[:split_idx])
+________y_tr = y_full[:split_idx]
+________X_te = scaler.transform(X_full[split_idx:])
+________y_te = y_full[split_idx:]
+________hgb = HistGradientBoostingClassifier(max_iter=80, max_depth=4, learning_rate=0.05, l2_regularization=1.0, random_state=42)
+________lr = LogisticRegression(C=0.5, max_iter=200, random_state=42)
+________hgb.fit(X_tr, y_tr)
+________lr.fit(X_tr, y_tr)
+________acc = accuracy_score(y_te, (0.65 * hgb.predict_proba(X_te)[:, 1] + 0.35 * lr.predict_proba(X_te)[:, 1] >= 0.5).astype(int))
+________is_reliable = (acc >= 0.54)
+________X_latest = scaler.transform(df_m[features].iloc[[-1]].values)
+________prob_win = float(0.65 * hgb.predict_proba(X_latest)[0, 1] + 0.35 * lr.predict_proba(X_latest)[0, 1]) * 100.0
+________prob_win = round(float(np.clip(prob_win, 5.0, 95.0)), 1)
+________if not is_reliable:
+____________return prob_win, False, f"➖ AI Nhiễu (Acc {acc*100:.0f}%)"
+________lbl = f"🔥 {prob_win:.0f}% Thắng T+3" if prob_win >= 65.0 else (f"🟢 {prob_win:.0f}% T+3" if prob_win >= 55.0 else f"⚪ {prob_win:.0f}% T+3")
+________return prob_win, True, lbl
+____except Exception:
+________return 50.0, False, "➖ AI N/A"
 def add_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
 ____df = df.copy()
 ____df['MA20'] = df['close'].rolling(window=20).mean()

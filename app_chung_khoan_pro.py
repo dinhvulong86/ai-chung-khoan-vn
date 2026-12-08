@@ -98,7 +98,7 @@ ____________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/a
 ____________df_gh = pd.read_csv(url_gh)
 ____________for _, r in df_gh.iterrows():
 ________________sym = str(r.get('CK', '')).strip().upper()
-________________if len(sym) != 3 and sym != "VNINDEX": continue
+________________if len(sym) != 3 and sym not in ("VNINDEX", "HNXINDEX"): continue
 ________________gia_tt = float(r.get('Gia') or 0)
 ________________if gia_tt <= 0: continue
 ________________nn_buy = float(r.get('NNMua') or 0)

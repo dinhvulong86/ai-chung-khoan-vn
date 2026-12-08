@@ -706,6 +706,8 @@ ____df_bt = df_clean.tail(150).copy().reset_index(drop=True)
 ____in_pos = False
 ____entry_p, sl_p, tp_p, atr_entry, days_held = 0.0, 0.0, 0.0, 0.0, 0
 ____trades, hold_days_list, equity_curve, daily_strat_rets = [], [], [1.0], []
+____# Phi + thue + truot gia thuc te tai Viet Nam (~0.45% cho ca 2 chieu mua va ban)
+____FEE_TAX_ROUNDTRIP = 0.0045
 ____for i in range(1, len(df_bt)):
 ________row = df_bt.iloc[i]
 ________prev = df_bt.iloc[i-1]
@@ -713,13 +715,15 @@ ________curr_eq = equity_curve[-1]
 ________if not in_pos:
 ____________dist_ma20 = ((float(prev['close']) - float(prev['MA20'])) / float(prev['MA20'])) * 100
 ____________cloud_top_prev = max(float(prev['Senkou_A']), float(prev['Senkou_B']))
+____________cmf_ok = float(prev['CMF_20']) > 0.05 if pd.notna(prev['CMF_20']) else True
+____________ad_ok = float(prev['AD_Line']) > float(prev['AD_MA20'])
 ____________cond_trend = (prev['MACD'] > prev['Signal_Line']) and (prev['ST_Dir'] == 1) and (prev['ADX'] >= 22.0) and (prev['Plus_DI'] > prev['Minus_DI']) and (float(prev['close']) > float(prev['MA50'])) and (float(prev['close']) > cloud_top_prev)
-____________if cond_trend and (-1.0 <= dist_ma20 <= 6.0) and (prev['Vol_Ratio'] >= 100):
+____________if cond_trend and cmf_ok and ad_ok and (-1.5 <= dist_ma20 <= 5.0) and (prev['Vol_Ratio'] >= 110):
 ________________in_pos, days_held = True, 0
 ________________entry_p = float(row['open'])
 ________________atr_entry = float(prev['ATR'])
 ________________sl_p = entry_p - 2.0 * atr_entry
-________________tp_p = entry_p + 3.0 * atr_entry
+________________tp_p = entry_p + 3.5 * atr_entry
 ____________equity_curve.append(curr_eq)
 ____________daily_strat_rets.append(0.0)
 ________else:
@@ -727,22 +731,23 @@ ____________days_held += 1
 ____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
 ____________equity_curve.append(curr_eq * (1 + daily_ret))
 ____________daily_strat_rets.append(daily_ret)
-____________# Trailing Stop 2 nấc: Nấc 1 hòa vốn (+1.5 ATR), Nấc 2 khóa lãi trượt theo đỉnh (+2.2 ATR)
 ____________if float(row['high']) >= entry_p + 2.2 * atr_entry:
 ________________sl_p = max(sl_p, float(row['high']) - 1.5 * atr_entry)
 ____________elif float(row['high']) >= entry_p + 1.5 * atr_entry:
-________________sl_p = max(sl_p, entry_p * 1.003)
+________________sl_p = max(sl_p, entry_p * 1.005)
 ____________if days_held >= 2:
-________________if float(row['low']) <= sl_p:
-____________________trades.append(((sl_p - entry_p) / entry_p) - 0.003)
+________________# Cat lo theo gia dong cua hoac thung qua sau trong phien (tranh bi ru mat hang oan)
+________________if float(row['close']) <= sl_p or float(row['low']) <= sl_p * 0.985:
+____________________exit_p = min(sl_p, float(row['close']))
+____________________trades.append(((exit_p - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
 ____________________hold_days_list.append(days_held)
 ____________________in_pos = False
 ________________elif float(row['high']) >= tp_p:
-____________________trades.append(((tp_p - entry_p) / entry_p) - 0.003)
+____________________trades.append(((tp_p - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
 ____________________hold_days_list.append(days_held)
 ____________________in_pos = False
 ________________elif (row['ST_Dir'] == -1) or ((row['MACD'] < row['Signal_Line']) and (row['close'] < row['MA20'])):
-____________________trades.append(((float(row['close']) - entry_p) / entry_p) - 0.003)
+____________________trades.append(((float(row['close']) - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
 ____________________hold_days_list.append(days_held)
 ____________________in_pos = False
 ____eq_series = pd.Series(equity_curve)
@@ -767,6 +772,7 @@ ________avg_hold_days = round(float(np.mean(hold_days_list)), 1)
 ____else:
 ________win_rate, profit_factor, avg_hold_days = 0.0, 0.0, 0.0
 ____return {"total_trades": len(trades), "win_rate": win_rate, "net_profit": net_profit, "profit_factor": profit_factor, "max_dd": max_dd, "avg_hold_days": avg_hold_days, "sharpe": sharpe_ratio, "sortino": sortino_ratio, "recovery": recovery_factor, "alpha": jensen_alpha}
+
 def analyze_one_stock(symbol: str, days_history: int, epochs: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
 ____df = get_stock_data(symbol, days=days_history)
 ____if df.empty or len(df) < 120:
@@ -779,49 +785,14 @@ ____if len(df_clean) < 45:
 ________st.error(f"Dữ liệu sau khi tính chỉ báo quá ít cho mã {symbol}.")
 ________return
 ____fund_info = get_fundamental_ratios(symbol)
-____capm = calculate_capm_metrics(df_clean)
+____exchange = fund_info["exchange"]
+____capm = calculate_capm_metrics(df_clean, exchange=exchange)
 ____beta_val = capm["beta"]
 ____vn_regime = get_vnindex_regime()
-____exchange = fund_info["exchange"]
-____max_limit = 7.0 if exchange == "HOSE" else (10.0 if exchange == "HNX" else 15.0)
-____features = ('Ret_1D', 'Dist_MA20_Pct', 'Vol_Ratio', 'RSI', 'MFI', 'ADX', 'Z_Score')
-____raw_values = df_clean.loc[:, features].values
-____split_idx = int(len(raw_values) * 0.8)
-____scaler_eval = StandardScaler()
-____scaler_eval.fit(raw_values[:split_idx])
-____scaled_eval = scaler_eval.transform(raw_values)
-____look_back = min(20, max(10, len(df_clean) // 5))
-____X_all, y_all = [], []
-____for i in range(look_back, len(scaled_eval)):
-________X_all.append(scaled_eval[i-look_back:i].flatten())
-________y_all.append(raw_values[i, 0])
-____X_all, y_all = np.array(X_all), np.array(y_all)
-____train_samples = split_idx - look_back
-____mlp_eval = MLPRegressor(hidden_layer_sizes=(64, 32), max_iter=epochs, alpha=0.05, random_state=42)
-____ridge_eval = Ridge(alpha=10.0)
-____mlp_eval.fit(X_all[:train_samples], y_all[:train_samples])
-____ridge_eval.fit(X_all[:train_samples], y_all[:train_samples])
-____mae_pct = mean_absolute_error(y_all[train_samples:], np.clip(0.5 * mlp_eval.predict(X_all[train_samples:]) + 0.5 * ridge_eval.predict(X_all[train_samples:]), -max_limit, max_limit)) if len(X_all) > train_samples else 99.0
-____scaler_full = StandardScaler()
-____scaled_full = scaler_full.fit_transform(raw_values)
-____X_multi, y_multi = [], []
-____for i in range(look_back, len(scaled_full) - 2):
-________X_multi.append(scaled_full[i-look_back:i].flatten())
-________y_multi.append([raw_values[i, 0], raw_values[i+1, 0], raw_values[i+2, 0]])
-____X_multi, y_multi = np.array(X_multi), np.array(y_multi)
-____mlp_multi = MLPRegressor(hidden_layer_sizes=(64, 32), max_iter=epochs, alpha=0.05, random_state=42)
-____ridge_multi = Ridge(alpha=10.0)
-____mlp_multi.fit(X_multi, y_multi)
-____ridge_multi.fit(X_multi, y_multi)
-____last_window = scaled_full[-look_back:].flatten().reshape(1, -1)
-____pred_rets_3d = np.clip(0.5 * mlp_multi.predict(last_window).flatten() + 0.5 * ridge_multi.predict(last_window).flatten(), -max_limit, max_limit)
 ____current_price = float(df_clean['close'].iloc[-1])
-____p_t1 = round_vn_tick(current_price * (1 + pred_rets_3d[0] / 100.0), exchange)
-____p_t2 = round_vn_tick(p_t1 * (1 + pred_rets_3d[1] / 100.0), exchange)
-____p_t3 = round_vn_tick(p_t2 * (1 + pred_rets_3d[2] / 100.0), exchange)
-____pct_change = ((p_t1 - current_price) / current_price) * 100
-____ai_is_reliable = (mae_pct < 2.2)
-____sig = evaluate_stock_signals(df_clean, ai_pct_change=pct_change, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info, beta_val=beta_val, market_regime=vn_regime["status"])
+____ai_prob_t3, ai_is_reliable, ai_lbl = predict_t3_win_probability(df_clean, exchange=exchange)
+____ai_pseudo_pct = 1.5 if (ai_is_reliable and ai_prob_t3 >= 65.0) else (0.6 if (ai_is_reliable and ai_prob_t3 >= 55.0) else 0.0)
+____sig = evaluate_stock_signals(df_clean, ai_pct_change=ai_pseudo_pct, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info, beta_val=beta_val, market_regime=vn_regime["status"])
 ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_val=beta_val)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
 ____effective_nav = nav_von * (vn_regime["scale"] if vn_regime["scale"] > 0 else 1.0)
@@ -834,22 +805,17 @@ ____m2.metric("Alpha Score & SEPA/VCP", f"{sig['alpha_score']} / 100 đ", sepa_l
 ____m3.metric(f"ST ({'🟢 XANH' if sig['st_dir']==1 else '🔴 ĐỎ'}) & ADX", f"ADX: {sig['adx']:.1f}", f"+DI: {sig['plus_di']:.1f} | -DI: {sig['minus_di']:.1f}", delta_color="off")
 ____nn_src_lbl = f"NN ({rt_info.get('source','RT')}): {rt_info['nn_net']/1000:+,.0f}k" if rt_info else "Chưa có DL RT"
 ____m4.metric("Tỷ lệ R:R & Khối ngoại", f"{sig['rr_ratio']} : 1", nn_src_lbl, delta_color="off")
-____m5.metric("Cơ bản & Beta (CAPM)", f"ROE: {fund_info['roe']}% | P/E: {fund_info['pe']}", f"Beta: {beta_val} | RS20: {capm['rs_20d']:+.1f}%", delta_color="off")
-____m6.metric("Meta-AI (T+1)", f"{p_t1:,.0f} đ", f"{pct_change:+.2f}% (MAE {mae_pct:.2f}%)")
+____m5.metric(f"Cơ bản & Beta ({capm.get('idx_sym','VNINDEX')})", f"ROE: {fund_info['roe']}% | P/E: {fund_info['pe']}", f"Beta: {beta_val} | RS20: {capm['rs_20d']:+.1f}%", delta_color="off")
+____m6.metric("AI Xác suất thắng T+3", f"{ai_prob_t3:.1f}%", ai_lbl, delta_color="off")
 ____st.subheader(f"🤖 Kết Luận Đồng Nhất: {sig['trang_thai']}")
 ____st.caption(f"Chi tiết phân tích: {sig['ly_do']}")
-____st.markdown(f"#### 🔮 Dự phóng chuỗi giá Meta-AI 3 phiên tới (T+1 đến T+3 — Thời điểm hàng về tài khoản | Sai số MAE: {mae_pct:.2f}%):")
-____f1, f2, f3 = st.columns(3)
-____f1.metric("Phiên T+1 (Ngày mai)", f"{p_t1:,.0f} đ", f"{((p_t1 - current_price) / current_price) * 100:+.2f}%")
-____f2.metric("Phiên T+2 (Chiều hàng về)", f"{p_t2:,.0f} đ", f"{((p_t2 - current_price) / current_price) * 100:+.2f}%")
-____f3.metric("Phiên T+3 (Sáng giao dịch tự do)", f"{p_t3:,.0f} đ", f"{((p_t3 - current_price) / current_price) * 100:+.2f}%")
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
 ____p1, p2, p3, p4 = st.columns(4)
-____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.05, exchange):,.0f} đ**")
+____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.035, exchange):,.0f} đ**")
 ____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)*100:+.1f}%)**")
 ____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
 ____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
-____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Có Trailing Stop hòa vốn & Luật T+2,5):")
+____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Phí/Thuế thực tế 0.45% & Cắt lỗ đóng cửa):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
 ____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}%", delta_color="off")
 ____b2.metric("Lợi nhuận ròng 150P", f"{bt['net_profit']:+.2f}%", f"Alpha: {bt['alpha']:+.2f}%")
@@ -874,26 +840,7 @@ ____fig.update_xaxes(type='category', tickangle=-45, nticks=30)
 ____fig.update_layout(xaxis_rangeslider_visible=False, height=600, hovermode='x unified')
 ____st.plotly_chart(fig, use_container_width=True)
 def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE") -> tuple:
-____try:
-________features = ('Ret_1D', 'Dist_MA20_Pct', 'Vol_Ratio', 'RSI', 'MFI', 'ADX', 'Z_Score')
-________raw_values = df_clean.loc[:, features].tail(220).values
-________if len(raw_values) < 80: return 0.0, False, "➖ Thiếu DL"
-________max_limit = 7.0 if exchange == "HOSE" else (10.0 if exchange == "HNX" else 15.0)
-________split_idx = int(len(raw_values) * 0.8)
-________scaler = StandardScaler().fit(raw_values[:split_idx])
-________scaled = scaler.transform(raw_values)
-________X_all = np.array([scaled[i-20:i].flatten() for i in range(20, len(scaled))])
-________y_all = np.array([raw_values[i, 0] for i in range(20, len(scaled))])
-________tr = split_idx - 20
-________if tr < 20 or len(X_all) <= tr: return 0.0, False, "➖ Thiếu mẫu"
-________mlp = MLPRegressor(hidden_layer_sizes=(48, 24), max_iter=80, alpha=0.05, random_state=42).fit(X_all[:tr], y_all[:tr])
-________ridge = Ridge(alpha=10.0).fit(X_all[:tr], y_all[:tr])
-________mae = mean_absolute_error(y_all[tr:], np.clip(0.5 * mlp.predict(X_all[tr:]) + 0.5 * ridge.predict(X_all[tr:]), -max_limit, max_limit))
-________if mae >= 2.2: return 0.0, False, f"➖ Nhiễu ({mae:.1f}%)"
-________pred = float(np.clip(0.5 * mlp.predict(scaled[-20:].flatten().reshape(1, -1)).item() + 0.5 * ridge.predict(scaled[-20:].flatten().reshape(1, -1)).item(), -max_limit, max_limit))
-________return pred, True, (f"📈 +{pred:.1f}%" if pred >= 0.5 else (f"📉 {pred:.1f}%" if pred <= -0.5 else f"➖ {pred:+.1f}%"))
-____except Exception:
-________return 0.0, False, "➖ N/A"
+____return predict_t3_win_probability(df_clean, exchange=exchange)
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL"):
 ____try:
 ________df_ma = get_stock_data(ma, days=400)

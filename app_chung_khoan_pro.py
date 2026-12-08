@@ -256,7 +256,7 @@ ____________________for c_col in ['open', 'high', 'low', 'close']:
 ________________________df.loc[:idx - 1, c_col] = df.loc[:idx - 1, c_col] / ratio_adj
 ____return df
 def get_intraday_vol_multiplier() -> float:
-____#Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)"""
+____#Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)
 ____now_vn = datetime.utcnow() + timedelta(hours=7)
 ____if now_vn.weekday() >= 5:
 ________return 1.0

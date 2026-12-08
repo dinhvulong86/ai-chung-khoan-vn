@@ -18,10 +18,43 @@ st.markdown("Nâng cấp V8.0: **Tự động kéo Bảng điện & Khối ngo�
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
+import base64
+def load_journal_from_github() -> list:
+____default_rows = [{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13254, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá 13.254"}]
+____try:
+________url_raw = f"https://githubusercontent.com{int(datetime.utcnow().timestamp())}"
+________df_j = pd.read_csv(url_raw)
+________if not df_j.empty:
+____________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
+____________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
+____________return df_j.to_dict("records")
+____except Exception:
+________pass
+____return default_rows
+def save_journal_to_github(records: list) -> bool:
+____try:
+________token = st.secrets.get("GITHUB_TOKEN", "")
+________if not token:
+____________return False
+________api_url = "https://github.com"
+________headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.v3+json"}
+________sha = None
+________r_get = requests.get(api_url, headers=headers, timeout=8)
+________if r_get.status_code == 200:
+____________sha = r_get.json().get("sha")
+________csv_str = pd.DataFrame(records).to_csv(index=False)
+________payload = {
+____________"message": f"Update nhat_ky_lenh ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+____________"content": base64.b64encode(csv_str.encode("utf-8")).decode("utf-8")
+________}
+________if sha:
+____________payload["sha"] = sha
+________r_put = requests.put(api_url, json=payload, headers=headers, timeout=10)
+________return r_put.status_code in (200, 201)
+____except Exception:
+________return False
 if "nhat_ky_lenh" not in st.session_state:
-____st.session_state.nhat_ky_lenh = [
-________{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13250, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá đỡ 13.250"}
-____]
+____st.session_state.nhat_ky_lenh = load_journal_from_github()
 def round_vn_tick(price: float, exchange: str = "HOSE") -> float:
 ____if price <= 0:
 ________return 0.0
@@ -1207,6 +1240,7 @@ ____________gv = float(g_vao_t) if g_vao_t > 0 else float(info_ma["Giá hiện t
 ____________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv * 0.93, ex_ma))
 ____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv * 1.10, ex_ma))
 ____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
+____________save_journal_to_github(st.session_state.nhat_ky_lenh)
 ____________st.success(f"Đã lưu lệnh {ma_luu}!")
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
@@ -1217,7 +1251,10 @@ ____________use_container_width=True,
 ____________key="editor_nk"
 ________)
 ________if st.button("💾 Lưu & Cập nhật tính toán bảng Nhật ký"):
-____________st.session_state.nhat_ky_lenh = edited_df.to_dict('records')
+____________new_records = edited_df.to_dict('records')
+____________st.session_state.nhat_ky_lenh = new_records
+____________if save_journal_to_github(new_records):
+________________st.toast("✅ Đã lưu vĩnh viễn Nhật ký lên GitHub!")
 ____________st.rerun()
 ________bang_cd = []
 ________for it in edited_df.to_dict('records'):

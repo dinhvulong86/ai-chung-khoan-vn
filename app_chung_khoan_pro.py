@@ -1188,10 +1188,17 @@ ____if iboard_dict:
 ________nn_buy = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] > 0], key=lambda x: x[1], reverse=True)[:5]
 ________nn_sell = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] < 0], key=lambda x: x[1])[:5]
 ________st.success(f"✅ Dữ liệu Realtime sẵn sàng cho {len(iboard_dict)} mã! | Top NN Mua: {', '.join([f'{m} (+{v:,.0f}k)' for m, v in nn_buy])} | Top NN Bán: {', '.join([f'{m} ({v:,.0f}k)' for m, v in nn_sell])}")
-vn_compass = get_vnindex_regime()
-if vn_compass["status"] == "BULL": st.success(f"{vn_compass['label']} — {vn_compass['desc']}")
-elif vn_compass["status"] == "BEAR": st.error(f"{vn_compass['label']} — {vn_compass['desc']}")
-else: st.warning(f"{vn_compass['label']} — {vn_compass['desc']}")
+vn_compass = get_vnindex_regime("HOSE")
+hnx_compass = get_vnindex_regime("HNX")
+col_cp1, col_cp2 = st.columns(2)
+with col_cp1:
+____if vn_compass["status"] == "BULL": st.success(f"{vn_compass['label']} — {vn_compass['desc']}")
+____elif vn_compass["status"] in ["BEAR", "CRASH"]: st.error(f"{vn_compass['label']} — {vn_compass['desc']}")
+____else: st.warning(f"{vn_compass['label']} — {vn_compass['desc']}")
+with col_cp2:
+____if hnx_compass["status"] == "BULL": st.success(f"{hnx_compass['label']} — {hnx_compass['desc']}")
+____elif hnx_compass["status"] in ["BEAR", "CRASH"]: st.error(f"{hnx_compass['label']} — {hnx_compass['desc']}")
+____else: st.warning(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 tab1, tab2, tab3 = st.tabs(["📊 Phân Tích Định Lượng & SEPA (Tab 1)", "🏆 Chốt Kèo Top Picks & Quét Thị Trường (Tab 2)", "📝 Nhật Ký Thực Chiến (Tab 3)"])
 with tab1:
 ____c1, c2, c3, c4, c5, c6 = st.columns((1.2, 1.1, 1.1, 1.3, 1.0, 1.3))
@@ -1209,7 +1216,16 @@ ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))
 ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placeholder="VD: BSR, KBC, TCB").upper().strip()
-____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", ("📋 TẤT CẢ (Xếp hạng Alpha Score)", "🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol", "🕵️ Chỉ hiện ĐỘI LÁI GOM HÀNG / RŨ BỎ SPRING", "🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG", "⭐ Chỉ hiện đạt chuẩn SEPA / VCP", "🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"))
+____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", (
+________"📋 TẤT CẢ (Xếp hạng Alpha Score)",
+________"🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol",
+________"⚡ Chỉ hiện SĂN NHỊP HỒI T+3 (Bắt đáy)",
+________"⚓ Chỉ hiện TẠO NỀN ĐÁY (Mua gom giá rẻ)",
+________"🕵️ Chỉ hiện ĐỘI LÁI GOM HÀNG / RŨ BỎ SPRING",
+________"🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG",
+________"⭐ Chỉ hiện đạt chuẩn SEPA / VCP",
+________"🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"
+____))
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
 ____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=100.0, value=10.0, step=5.0)
 ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
@@ -1222,7 +1238,7 @@ ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
 ________with ThreadPoolExecutor(max_workers=12) as ex:
-____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, vn_compass["status"]): ma for ma in ds_quet}
+____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Đang chấm điểm Alpha Score Động: {xong}/{tong} mã...")
 ________________r = f.result()
@@ -1237,8 +1253,8 @@ ________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/
 ________b1, b2, b3, b4 = st.columns(4)
 ________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
 ________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
-________b3.metric("Đạt chuẩn SEPA / VCP", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP')])} / {len(df_raw)} mã", delta_color="off")
-________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
+________b3.metric("SEPA / VCP / Nền đáy", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP|ĐÁY')])} / {len(df_raw)} mã", delta_color="off")
+________b4.metric("Tín hiệu Mua & Hồi T+3", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI')])} mã", delta_color="off")
 ________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
 ________if is_market_storm:
 ____________storm_reason = "Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20"
@@ -1272,7 +1288,8 @@ ________if not df_picks_short.empty:
 ____________scols = st.columns(len(df_picks_short))
 ____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
 ________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
-________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.25)
+________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
+________________eff_v = nav_tab2 * (cp_ex["scale"] if cp_ex["scale"] > 0 else 0.25)
 ________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ________________with scols[idx]:
 ____________________tp_pct = ((ptp - pc) / pc) * 100
@@ -1300,7 +1317,8 @@ ________if not df_picks_swing.empty:
 ____________wcols = st.columns(len(df_picks_swing))
 ____________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
 ________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
-________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
+________________eff_v = nav_tab2 * (cp_ex["scale"] if cp_ex["scale"] > 0 else 0.5)
 ________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
 ________________with wcols[idx]:
@@ -1318,6 +1336,8 @@ ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD T
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
 ________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
+________elif "SĂN NHỊP HỒI" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("SĂN NHỊP HỒI")]
+________elif "TẠO NỀN ĐÁY" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("TẠO NỀN ĐÁY")]
 ________elif "ĐỘI LÁI" in che_do_loc: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
 ________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
@@ -1325,7 +1345,7 @@ ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v7.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v85.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập & Chỉnh Sửa Trực Tiếp)")
 ____with st.form("form_them_ma"):

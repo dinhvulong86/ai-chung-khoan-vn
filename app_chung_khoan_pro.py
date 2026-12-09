@@ -842,7 +842,7 @@ ____buy_score = (1 if (is_uptrend and last['MACD'] > last['Signal_Line']) else 0
 ____sell_score = (1 if last['MACD'] < last['Signal_Line'] else 0) + (1 if curr_p < ma20_val else 0) + (1 if (curr_p < cloud_bot or st_dir == -1) else 0) + (1 if (bearish_div or is_vsa_bearish) else 0) + (2 if (z_score > 2.5 or (rsi_val > 76 and mfi_val > 80 and not is_uptrend)) else (1 if (rsi_val > 80 or mfi_val > 85) else 0))
 ____# 0. BO LOC BAT DAY HOI KY THUAT T+3 (MEAN REVERSION KHI THI TRUONG XAU)
 ____has_reversal_candle = any(k in vsa_pattern for k in ["Nhấn chìm Tăng", "Nến Búa", "VSA SOS"]) or ("RŨ BỎ SPRING" in radar_label)
-____is_oversold = (z_score <= -1.25) or (rsi_val <= 36.0)
+____is_oversold = (z_score <= -1.10) or (rsi_val <= 38.0) or (ai_is_reliable and ai_prob_t3 >= 68.0 and curr_p < ma20_val)
 ____is_t3_rebound = (
 ________is_oversold and
 ________has_reversal_candle and
@@ -924,7 +924,8 @@ ________trang_thai = "🚨 CẢNH BÁO BẪY GIÁ / UPTHRUST"
 ________ly_do = f"Tín hiệu phân phối/bẫy giá ({vsa_pattern}, Vol {vol_ratio:.0f}%, RSI {rsi_val:.0f}){nn_note}{fa_warn}"
 ____elif is_t3_rebound and rr_ratio >= 1.3 and score_short >= 68:
 ________trang_thai = "⚡ SĂN NHỊP HỒI T+3 (BẮT ĐÁY)"
-________ly_do = f"Quá bán (Z={z_score:+.1f}, RSI {rsi_val:.0f}) + {vsa_pattern}, Vol {vol_ratio:.0f}%, Mục tiêu hồi MA20 (R:R {rr_ratio}:1){nn_note}{ai_note}{fa_warn}"
+________sig_txt = vsa_pattern if vsa_pattern != "Trung tính" else radar_label
+________ly_do = f"Quá bán (Z={z_score:+.1f}, RSI {rsi_val:.0f}) + {sig_txt}, Vol {vol_ratio:.0f}%, Mục tiêu hồi MA20 (R:R {rr_ratio}:1){nn_note}{ai_note}{fa_warn}"
 ____elif is_vol_breakout and is_good_entry and rr_ratio >= 1.5 and sell_score <= 1:
 ________trang_thai = "🔥 BÙNG NỔ VOL + ĐIỂM MUA CHUẨN"
 ________ly_do = f"ST Xanh + ADX {adx_val:.0f}{vcp_note}, Vol {vol_ratio:.0f}% ({avg_val_20_bil:.1f} tỷ/P), R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"

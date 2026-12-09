@@ -1273,47 +1273,47 @@ ____________scols = st.columns(len(df_picks_short))
 ____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
 ________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.25)
-____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
-____________________with scols[idx]:
-________________________tp_pct = ((ptp - pc) / pc) * 100
-________________________sl_pct = ((psl - pc) / pc) * 100
-________________________atr_v = max(float(pr["ATR_Val"]), 10.0)
-________________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
-________________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm T+3: **{pr['Score_Short']}/100đ** ({pr['AI Xác suất T+3']})")
-________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | Vol: **{pr['Vol (%)']}** | {pr['Khối ngoại (NN)']}")
-________________________st.write(f"• Giá mua tối đa: **<= {pr['Max_Buy_Short']:,.0f}đ**")
-________________________st.write(f"• 🎯 Chốt lời T+3–T+5: **{ptp:,.0f}đ ({tp_pct:+.1f}%)**")
-________________________st.write(f"• 🛡️ Kéo hòa vốn: Khi chạm **{trail_be:,.0f}đ**")
-________________________st.write(f"• 🛑 Cắt lỗ nhanh: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)**")
-________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
-____________else:
-________________st.info("Hiện chưa có mã nào hội tụ đủ xung lực dòng tiền + xác suất AI >= 65% để lướt sóng T+3 an toàn (Thà đứng ngoài còn hơn vào kèo yếu).")
-____________# HANG 2: TOP 5 SONG TRUNG HAN (3 TUAN - VAI THANG)
-____________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 Tuần – Vài Tháng | Chuẩn SEPA S2, VCP & Cơ bản tốt)")
-____________cond_swing = (
-________________(df_raw["Is_Liquid"] == True) &
-________________(df_raw["Score_Swing"] >= 65) &
-________________(~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))
-____________)
-____________df_picks_swing = _pick_diversified_top(df_raw[cond_swing], ["Score_Swing", "Alpha (100đ)", "NN_Net_K"], max_per_sector=2, top_n=5)
-____________if not df_picks_swing.empty:
-________________wcols = st.columns(len(df_picks_swing))
-________________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
-____________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
-____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
-____________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
-____________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
-____________________with wcols[idx]:
-________________________tp_pct_w = ((ptp_w - pc) / pc) * 100
-________________________sl_pct_w = ((psl_w - pc) / pc) * 100
-________________________st.info(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm Trung hạn: **{pr['Score_Swing']}/100đ** ({pr['SEPA / VCP']})")
-________________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {roe_txt} | RS20: **{pr['RS (20P)']}**")
-________________________st.write(f"• Vùng gom nền: **{pr['Vùng mua (đ)']}đ**")
-________________________st.write(f"• 🎯 Mục tiêu sóng lớn: **{ptp_w:,.0f}đ ({tp_pct_w:+.1f}%)**")
-________________________st.write(f"• 🛑 Cắt lỗ đóng cửa: Thủng **{psl_w:,.0f}đ ({sl_pct_w:.1f}%)** cuối ngày")
-________________________st.write(f"• 💼 Đi vốn gợi ý: **{sh_w:,} CP** (~{(sh_w * pc)/1e6:,.1f}tr)" if sh_w > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
-____________else:
-________________st.info("Chưa có cổ phiếu đạt chuẩn cấu trúc SEPA Stage 2 & nền tảng cơ bản để nắm giữ trung hạn.")
+________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+________________with scols[idx]:
+____________________tp_pct = ((ptp - pc) / pc) * 100
+____________________sl_pct = ((psl - pc) / pc) * 100
+____________________atr_v = max(float(pr["ATR_Val"]), 10.0)
+____________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
+____________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm T+3: **{pr['Score_Short']}/100đ** ({pr['AI Xác suất T+3']})")
+____________________st.write(f"• Giá TT: **{pc:,.0f}đ** | Vol: **{pr['Vol (%)']}** | {pr['Khối ngoại (NN)']}")
+____________________st.write(f"• Giá mua tối đa: **<= {pr['Max_Buy_Short']:,.0f}đ**")
+____________________st.write(f"• 🎯 Chốt lời T+3–T+5: **{ptp:,.0f}đ ({tp_pct:+.1f}%)**")
+____________________st.write(f"• 🛡️ Kéo hòa vốn: Khi chạm **{trail_be:,.0f}đ**")
+____________________st.write(f"• 🛑 Cắt lỗ nhanh: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)**")
+____________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
+________else:
+____________st.info("Hiện chưa có mã nào hội tụ đủ xung lực dòng tiền + xác suất AI >= 60% để lướt sóng T+3 an toàn (Thà đứng ngoài còn hơn vào kèo yếu).")
+________# HANG 2: TOP 5 SONG TRUNG HAN (3 TUAN - VAI THANG)
+________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 Tuần – Vài Tháng | Chuẩn SEPA S2, VCP & Cơ bản tốt)")
+________cond_swing = (
+____________(df_raw["Is_Liquid"] == True) &
+____________(df_raw["Score_Swing"] >= 65) &
+____________(~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))
+________)
+________df_picks_swing = _pick_diversified_top(df_raw[cond_swing], ["Score_Swing", "Alpha (100đ)", "NN_Net_K"], max_per_sector=2, top_n=5)
+________if not df_picks_swing.empty:
+____________wcols = st.columns(len(df_picks_swing))
+____________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
+________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
+________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
+________________with wcols[idx]:
+____________________tp_pct_w = ((ptp_w - pc) / pc) * 100
+____________________sl_pct_w = ((psl_w - pc) / pc) * 100
+____________________st.info(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm Trung hạn: **{pr['Score_Swing']}/100đ** ({pr['SEPA / VCP']})")
+____________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {roe_txt} | RS20: **{pr['RS (20P)']}**")
+____________________st.write(f"• Vùng gom nền: **{pr['Vùng mua (đ)']}đ**")
+____________________st.write(f"• 🎯 Mục tiêu sóng lớn: **{ptp_w:,.0f}đ ({tp_pct_w:+.1f}%)**")
+____________________st.write(f"• 🛑 Cắt lỗ đóng cửa: Thủng **{psl_w:,.0f}đ ({sl_pct_w:.1f}%)** cuối ngày")
+____________________st.write(f"• 💼 Đi vốn gợi ý: **{sh_w:,} CP** (~{(sh_w * pc)/1e6:,.1f}tr)" if sh_w > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
+________else:
+____________st.info("Chưa có cổ phiếu đạt chuẩn cấu trúc SEPA Stage 2 & nền tảng cơ bản để nắm giữ trung hạn.")
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]

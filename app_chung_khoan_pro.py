@@ -181,7 +181,8 @@ ____start_ts = int((now_vn - timedelta(days=days)).timestamp())
 ____sym = symbol.upper().strip()
 ____df = pd.DataFrame()
 ____# Hỗ trợ ánh xạ mã chỉ số chuẩn xác cho cả VNINDEX và HNXINDEX
-____is_index = sym in ["VNINDEX", "HNXINDEX", "VN30", "HNX30"]
+____is_index = sym in ["VNINDEX", "HNXINDEX", "HNX", "VN30", "HNX30"]
+____if sym == "HNXINDEX": sym = "HNX"
 ____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
 ________if df_check.empty or len(df_check) < 5 or is_index:
 ____________return False

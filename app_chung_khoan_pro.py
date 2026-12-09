@@ -1183,40 +1183,39 @@ ________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" 
 ________b3.metric("Đạt chuẩn SEPA / VCP", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP')])} / {len(df_raw)} mã", delta_color="off")
 ________b4.metric("Tín hiệu Mua chuẩn", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP')])} mã", delta_color="off")
 ________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
-________show_top5 = True
 ________if is_market_storm:
 ____________storm_reason = "Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20"
-____________st.error(f"🚨 CẢNH BÁO THỊ TRƯỜNG RỦI RO ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Khuyến nghị giữ tỷ trọng tiền mặt cao & hạn chế giải ngân mới để tránh rủi ro T+2,5.")
-____________show_top5 = st.checkbox("👁️ Vẫn hiển thị Top 5 Cổ phiếu khỏe nhất để tham khảo / theo dõi", value=False)
+____________st.error(f"🚨 CẢNH BÁO THỊ TRƯỜNG RỦI RO ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Tự động hạ quy mô vốn xuống 25% NAV, chỉ ưu tiên kèo bắt đáy hồi kỹ thuật T+3 có Khối ngoại & AI xác nhận.")
 ________elif vn_compass["status"] == "REBOUND":
 ____________st.warning(f"🟠 NHỊP HỒI KỸ THUẬT ({n_adv} Tăng / {n_dec} Giảm): Tự động hạ quy mô đi vốn gợi ý xuống 25% NAV để thăm dò an toàn các mã dẫn dắt.")
-________if show_top5:
-____________def _pick_diversified_top(df_cand: pd.DataFrame, sort_cols: list, max_per_sector: int = 2, top_n: int = 5) -> pd.DataFrame:
-________________df_s = df_cand.sort_values(by=sort_cols, ascending=[False]*len(sort_cols))
-________________picked, sec_cnt = [], {}
-________________for _, r in df_s.iterrows():
-____________________sec = str(r.get("Ngành", "Khác"))
-____________________if sec != "Khác" and sec_cnt.get(sec, 0) >= max_per_sector:
-________________________continue
-____________________picked.append(r)
-____________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1
-____________________if len(picked) >= top_n:
-________________________break
-________________return pd.DataFrame(picked)
-____________# HANG 1: TOP 5 LUOT SONG NGAN HAN (T+3 DEN T+5)
-____________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠN (T+3 ĐẾN T+5 — Ưu tiên Nổ Vol & Xác suất AI)")
-____________cond_short = (
-________________(df_raw["Is_Liquid"] == True) &
-________________(df_raw["Score_Short"] >= 68) &
-________________(df_raw["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")) &
-________________(df_raw["Giá hiện tại (đ)"] <= df_raw["Max_Buy_Short"])
+________def _pick_diversified_top(df_cand: pd.DataFrame, sort_cols: list, max_per_sector: int = 2, top_n: int = 5) -> pd.DataFrame:
+____________df_s = df_cand.sort_values(by=sort_cols, ascending=[False]*len(sort_cols))
+____________picked, sec_cnt = [], {}
+____________for _, r in df_s.iterrows():
+________________sec = str(r.get("Ngành", "Khác"))
+________________if sec != "Khác" and sec_cnt.get(sec, 0) >= max_per_sector:
+____________________continue
+________________picked.append(r)
+________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1
+________________if len(picked) >= top_n:
+____________________break
+____________return pd.DataFrame(picked)
+________# HANG 1: TOP 5 LUOT SONG NGAN HAN (T+3 DEN T+5 - BAO GOM CA KEO SAN NHIP HOI)
+________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠN (T+3 ĐẾN T+5 — Nổ Vol & Săn Nhịp Hồi)")
+________cond_short = (
+____________(df_raw["Is_Liquid"] == True) &
+____________(df_raw["Score_Short"] >= 68) &
+____________(
+________________(df_raw["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP") & (df_raw["Giá hiện tại (đ)"] <= df_raw["Max_Buy_Short"])) |
+________________(df_raw["Khuyến nghị"].str.contains("SĂN NHỊP HỒI"))
 ____________)
-____________df_picks_short = _pick_diversified_top(df_raw[cond_short], ["Score_Short", "AI_Prob_T3", "NN_Net_K"], max_per_sector=2, top_n=5)
-____________if not df_picks_short.empty:
-________________scols = st.columns(len(df_picks_short))
-________________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
-____________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
-____________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.5)
+________)
+________df_picks_short = _pick_diversified_top(df_raw[cond_short], ["Score_Short", "AI_Prob_T3", "NN_Net_K"], max_per_sector=2, top_n=5)
+________if not df_picks_short.empty:
+____________scols = st.columns(len(df_picks_short))
+____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
+________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
+________________eff_v = nav_tab2 * (vn_compass["scale"] if vn_compass["scale"] > 0 else 0.25)
 ____________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
 ____________________with scols[idx]:
 ________________________tp_pct = ((ptp - pc) / pc) * 100

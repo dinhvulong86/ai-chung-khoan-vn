@@ -401,12 +401,14 @@ ________m_20 = (merged['close_m'].iloc[-1] / merged['close_m'].iloc[-21] - 1) * 
 ________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1), "idx_sym": idx_sym}
 ____except Exception:
 ________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
-def get_vnindex_regime() -> dict:
+def get_vnindex_regime(exchange: str = "HOSE") -> dict:
+____idx_sym = "HNXINDEX" if exchange.upper() == "HNX" else "VNINDEX"
+____idx_name = "HNX-INDEX" if idx_sym == "HNXINDEX" else "VN-INDEX"
 ____try:
-________df_vn = get_stock_data("VNINDEX", days=350)
-________df_vn, _ = merge_realtime_iboard(df_vn, "VNINDEX", get_auto_realtime_iboard())
+________df_vn = get_stock_data(idx_sym, days=350)
+________df_vn, _ = merge_realtime_iboard(df_vn, idx_sym, get_auto_realtime_iboard())
 ________if df_vn.empty or len(df_vn) < 55:
-____________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Chưa đủ dữ liệu", "desc": "Đi vốn thận trọng theo từng mã.", "scale": 1.0, "mkt_ret": 0.0}
+____________return {"status": "NEUTRAL", "label": f"🟡 {idx_name}: Chưa đủ dữ liệu", "desc": "Đi vốn thận trọng theo từng mã.", "scale": 1.0, "mkt_ret": 0.0}
 ________df_vn = add_technical_indicators(df_vn).dropna()
 ________last = df_vn.iloc[-1]
 ________vn_close = float(last['close'])
@@ -417,17 +419,17 @@ ________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, 
 ________vn_prev_close = float(df_vn['close'].iloc[-2])
 ________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
 ________if vn_chg_pct <= -1.5:
-____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: VN-INDEX GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "CRASH", "label": f"🚨 BÃO THỊ TRƯỜNG: {idx_name} GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
-____________return {"status": "BULL", "label": f"🟢 LA BÀN VN-INDEX: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "BULL", "label": f"🟢 LA BÀN {idx_name}: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________elif vn_st == -1 and vn_close < vn_ma20:
 ____________if vn_chg_pct >= 0.5:
-________________return {"status": "REBOUND", "label": f"🟠 LA BÀN VN-INDEX: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2)}
-____________return {"status": "BEAR", "label": f"🔴 LA BÀN VN-INDEX: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
+________________return {"status": "REBOUND", "label": f"🟠 LA BÀN {idx_name}: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "BEAR", "label": f"🔴 LA BÀN {idx_name}: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2)}
 ________else:
-____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN VN-INDEX: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
+____________return {"status": "SIDEWAY", "label": f"🟡 LA BÀN {idx_name}: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2)}
 ____except Exception:
-________return {"status": "NEUTRAL", "label": "🟡 VN-Index: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
+________return {"status": "NEUTRAL", "label": f"🟡 {idx_name}: Đang cập nhật", "desc": "Đi vốn theo kỷ luật quản trị rủi ro.", "scale": 1.0, "mkt_ret": 0.0}
 @st.cache_data(ttl=600, show_spinner=False)
 def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:
 ____# Lay chuoi boi canh chi so dung san (VNINDEX cho HOSE, HNXINDEX cho HNX, to hop cho UPCOM)
@@ -1050,7 +1052,7 @@ ____fund_info = get_fundamental_ratios(symbol)
 ____exchange = fund_info["exchange"]
 ____capm = calculate_capm_metrics(df_clean, exchange=exchange)
 ____beta_val = capm["beta"]
-____vn_regime = get_vnindex_regime()
+____vn_regime = get_vnindex_regime(exchange)
 ____current_price = float(df_clean['close'].iloc[-1])
 ____ai_prob_t3, ai_is_reliable, ai_lbl = predict_t3_win_probability(df_clean, exchange=exchange)
 ____ai_pseudo_pct = 1.5 if (ai_is_reliable and ai_prob_t3 >= 65.0) else (0.6 if (ai_is_reliable and ai_prob_t3 >= 55.0) else 0.0)

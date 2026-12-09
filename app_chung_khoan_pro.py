@@ -22,7 +22,7 @@ import base64
 def load_journal_from_github() -> list:
 ____default_rows = [{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13254, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá 13.254"}]
 ____try:
-________url_raw = f"https://githubusercontent.com{int(datetime.utcnow().timestamp())}"
+________url_raw = "https://raw." + f"https://githubusercontent.com{int(datetime.utcnow().timestamp())}"
 ________df_j = pd.read_csv(url_raw)
 ________if not df_j.empty:
 ____________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
@@ -36,7 +36,7 @@ ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________if not token:
 ____________return False
-________api_url = "https://github.com"
+________api_url = "https://api." + "https://github.com"
 ________headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.v3+json"}
 ________sha = None
 ________r_get = requests.get(api_url, headers=headers, timeout=8)
@@ -845,8 +845,6 @@ ____if nn_pct_vol >= 5.0: s_short += 8.0
 ____elif nn_pct_vol <= -6.0: s_short -= 12.0
 ____if (not is_short_entry) or has_overhead_res or bearish_div or is_bull_trap or is_near_ceiling or (not mandatory_buy_gate):
 ________s_short -= 35.0
-____s_short += radar_bonus
-____s_swing += radar_bonus
 ____score_short = int(np.clip(round(s_short), 0, 100))
 ____# 2. CHAM DIEM CHUYEN BIET TRUNG HAN 3 TUAN - VAI THANG (Score_Swing)
 ____s_swing = 0.0
@@ -910,7 +908,7 @@ ________ly_do = f"Giữ xu hướng{vcp_note}, ADX {adx_val:.0f}, R:R {rr_ratio}
 ____else:
 ________trang_thai = "⚪ ĐỨNG NGOÀI QUAN SÁT"
 ________ly_do = f"Chưa đạt chuẩn xu hướng (ST {'Xanh' if is_st_green else 'Đỏ'}, ADX {adx_val:.0f}){nn_note}{fa_warn}"
-____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "score_short": score_short, "score_swing": score_swing, "cat_lo": stop_loss, "chot_loi": take_profit, "sl_swing": sl_swing, "tp_swing": tp_swing, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "is_vcp": is_vcp, "vsa_pattern": vsa_pattern, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange}
+____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "score_short": score_short, "score_swing": score_swing, "cat_lo": stop_loss, "chot_loi": take_profit, "sl_swing": sl_swing, "tp_swing": tp_swing, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "is_vcp": is_vcp, "vsa_pattern": vsa_pattern, "radar_label": radar_label, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange}
 def run_strategy_backtest(df_clean: pd.DataFrame, mkt_ret_150: float = 0.0, beta_val: float = 1.0):
 ____df_bt = df_clean.tail(150).copy().reset_index(drop=True)
 ____in_pos = False
@@ -1086,7 +1084,7 @@ ____________"Tỷ lệ R:R": f"{sig['rr_ratio']} : 1", "Khối ngoại (NN)": nn
 ____________"SEPA / VCP": sepa_vcp_lbl, "Is_SEPA": sig["is_sepa_stage2"],
 ____________"SuperTrend": "🟢 Xanh" if sig["st_dir"] == 1 else "🔴 Đỏ",
 ____________"ADX (+DI/-DI)": f"{sig['adx']:.0f} ({sig['plus_di']:.0f}/{sig['minus_di']:.0f})",
-____________"Z-Score": sig["z_score"], "VSA / Nến": sig["vsa_pattern"], "RS (20P)": f"{capm['rs_20d']:+.1f}%",
+____________"Z-Score": sig["z_score"], "VSA / Nến": sig["vsa_pattern"], "Radar Đội Lái": sig["radar_label"], "RS (20P)": f"{capm['rs_20d']:+.1f}%",
 ____________"AI Xác suất T+3": ai_lbl, "Is_BT_Good": is_bt_good, "Is_Liquid": sig["is_liquid"],
 ____________"GTGD TB20 (Tỷ)": sig["avg_val_20_bil"], "Vol (%)": f"{float(last['Vol_Ratio']):.0f}%", "Vol_Num": float(last['volume']),
 ____________"Avg_Hold": bt["avg_hold_days"], "ATR_Val": round(float(last['ATR']), 0),
@@ -1154,8 +1152,7 @@ ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))
 ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placeholder="VD: BSR, KBC, TCB").upper().strip()
-____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", ("📋 TẤT CẢ (Xếp hạng Alpha Score)", "🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol", "🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG", "⭐ Chỉ hiện đạt chuẩn SEPA / VCP", "🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"))
-________elif "ĐỘI LÁI" in che_do_loc: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
+____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", ("📋 TẤT CẢ (Xếp hạng Alpha Score)", "🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol", "🕵️ Chỉ hiện ĐỘI LÁI GOM HÀNG / RŨ BỎ SPRING", "🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG", "⭐ Chỉ hiện đạt chuẩn SEPA / VCP", "🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"))
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
 ____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=100.0, value=10.0, step=5.0)
 ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
@@ -1265,6 +1262,7 @@ ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD T
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
 ________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
+________elif "ĐỘI LÁI" in che_do_loc: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
 ________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]

@@ -628,6 +628,51 @@ ____p2_low, rsi2_low = float(second_half['low'].min()), float(second_half['RSI']
 ____bearish_div = (p2_high > p1_high * 1.01) and (curr_p >= p2_high * 0.985) and (rsi2_high < rsi1_high - 5.0) and (rsi1_high > 62.0)
 ____bullish_div = (p2_low < p1_low * 0.99) and (curr_p <= p2_low * 1.015) and (rsi2_low > rsi1_low + 5.0) and (rsi1_low < 38.0)
 ____return bearish_div, bullish_div
+def detect_smart_money_footprint(df_clean: pd.DataFrame, rt_info: dict = None) -> tuple:
+____# Nhan dien 4 giai doan hanh dong cua dong tien lon: Gom hang kin -> Ru bo Spring -> Day gia -> Xa hang
+____if len(df_clean) < 25:
+________return "➖ Chưa rõ", 0.0
+____last = df_clean.iloc[-1]
+____prev = df_clean.iloc[-2]
+____sub20 = df_clean.iloc[-20:-1]
+____curr_p = float(last['close'])
+____low_p = float(last['low'])
+____high_p = float(last['high'])
+____open_p = float(last['open'])
+____vol_r = float(last['Vol_Ratio'])
+____cmf = float(last['CMF_20']) if pd.notna(last['CMF_20']) else 0.0
+____close_pos = float(last['Close_Pos']) if pd.notna(last['Close_Pos']) else 0.5
+____range_20 = float(last['Range_20_Pct']) if pd.notna(last['Range_20_Pct']) else 15.0
+____ad_now = float(last['AD_Line'])
+____ad_max_prev = float(sub20['AD_Line'].max())
+____low_20_prev = float(sub20['Low_20'].min())
+____high_20_prev = float(sub20['High_20'].max())
+____# Tinh ty le trung binh Vol phien xanh vs Vol phien do trong 15 phien gan nhat
+____sub15 = df_clean.tail(15)
+____green_days = sub15[sub15['close'] >= sub15['open']]
+____red_days = sub15[sub15['close'] < sub15['open']]
+____avg_vol_g = float(green_days['volume'].mean()) if not green_days.empty else 1.0
+____avg_vol_r = float(red_days['volume'].mean()) if not red_days.empty else 1.0
+____vol_skew = avg_vol_g / max(avg_vol_r, 1.0)
+____bid_ask = float(rt_info.get("bid_ask_ratio", 1.0)) if rt_info else 1.0
+____# 1. Canh bao Xa hang / Phan phoi kin (Gia keo xanh hoac di ngang nhung CMF am sau, Vol do ap dao)
+____if (cmf <= -0.08 and vol_skew < 0.75) or (vol_r >= 165.0 and close_pos < 0.35 and curr_p < open_p):
+________return "⚠️ XẢ HÀNG / PHÂN PHỐI", -15.0
+____# 2. Giai doan 3: Day gia (SOS Breakout) - Bung Vol >= 145%, vuot dinh 20P, dong cua sat cao nhat phien
+____if (curr_p >= high_20_prev * 0.995) and (vol_r >= 145.0) and (close_pos >= 0.70) and (cmf > 0.03):
+________return "🚀 ĐẨY GIÁ (SOS BREAKOUT)", 14.0
+____# 3. Giai doan 2: Cu ru bo cuoi cung (Wyckoff Spring) - Dap thung day 20P trong phien roi keo rut chan dong cua cao
+____if (low_p < low_20_prev) and (curr_p >= low_20_prev) and (close_pos >= 0.65) and (vol_r >= 95.0):
+________return "🪝 RŨ BỎ SPRING (CHUẨN BỊ ĐÁNH)", 12.0
+____# 4. Giai doan 1: Gom hang kin (Stealth Accumulation) - Gia di ngang bien hep < 9.5% nhung AD_Line vuot dinh & Vol xanh > Vol do
+____is_ad_breakout = (ad_now >= ad_max_prev * 0.998)
+____if (range_20 <= 9.5) and (cmf >= 0.07) and is_ad_breakout and (vol_skew >= 1.25):
+________extra_rt = " + Kê mua đỡ" if bid_ask >= 1.3 else ""
+________return f"🕵️ GOM HÀNG KÍN (Wyckoff{extra_rt})", 10.0
+____# 5. Dang thu gom nhe / Can cung cho danh len
+____if (cmf >= 0.05) and (vol_skew >= 1.15) and (curr_p >= float(last['MA20'])):
+________return "🔵 THU GOM TÍCH CỰC", 5.0
+____return "➖ Trung tính", 0.0
 def detect_vsa_and_candles(df_clean: pd.DataFrame) -> str:
 ____last = df_clean.iloc[-1]
 ____prev = df_clean.iloc[-2]
@@ -733,6 +778,7 @@ ____ad_bull = float(last['AD_Line']) > float(last['AD_MA20'])
 ____money_flow_confirmed = (cmf_val > 0.05) and ad_bull
 ____bearish_div, bullish_div = detect_rsi_divergence(df_clean, lookback=30)
 ____vsa_pattern = detect_vsa_and_candles(df_clean)
+____radar_label, radar_bonus = detect_smart_money_footprint(df_clean, rt_info=rt_info)
 ____is_sepa_stage2 = (curr_p > ma150_val) and (curr_p > ma200_val) and (ma50_val > ma150_val) and (ma150_val > ma200_val) and (ma200_val >= ma200_20d_ago * 0.995) and (curr_p >= low_250 * 1.20) and (curr_p >= high_250 * 0.75)
 ____dist_ma20_pct = ((curr_p - ma20_val) / ma20_val) * 100
 ____is_good_entry = (-1.5 <= dist_ma20_pct <= 5.5) and (z_score <= 2.2)
@@ -799,6 +845,8 @@ ____if nn_pct_vol >= 5.0: s_short += 8.0
 ____elif nn_pct_vol <= -6.0: s_short -= 12.0
 ____if (not is_short_entry) or has_overhead_res or bearish_div or is_bull_trap or is_near_ceiling or (not mandatory_buy_gate):
 ________s_short -= 35.0
+____s_short += radar_bonus
+____s_swing += radar_bonus
 ____score_short = int(np.clip(round(s_short), 0, 100))
 ____# 2. CHAM DIEM CHUYEN BIET TRUNG HAN 3 TUAN - VAI THANG (Score_Swing)
 ____s_swing = 0.0
@@ -815,6 +863,8 @@ ____if fund_info.get("roe") is not None and fund_info["roe"] < 5.0: s_swing -= 2
 ____if fund_info.get("de") is not None and fund_info["de"] > 2.2: s_swing -= 12.0
 ____if bearish_div or is_bull_trap or (not is_liquid) or is_overextended:
 ________s_swing -= 35.0
+____s_short += radar_bonus
+____s_swing += radar_bonus
 ____score_swing = int(np.clip(round(s_swing), 0, 100))
 ____# 3. ALPHA SCORE TONG HOP
 ____raw_alpha = 0.55 * score_short + 0.45 * score_swing

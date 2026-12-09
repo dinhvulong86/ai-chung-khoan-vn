@@ -334,10 +334,13 @@ ____________'volume': vol_tt if vol_tt > 0 else float(df['volume'].iloc[-1])
 ________}])
 ________df = pd.concat([df, new_row], ignore_index=True)
 ____return df, rt
+HNX_KNOWN = {'ACB','BVS','CEO','DTD','HUT','IDC','IDJ','LAS','L14','MBS','NDN','NRC','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'}
+UPCOM_KNOWN = {'AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'}
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
-____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
+____default_ex = "HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else "HOSE")
+____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": default_ex}
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
 ________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
@@ -351,11 +354,13 @@ ____________if latest.get("currentPayment") is not None: res["cr"] = round(float
 ____except Exception:
 ________pass
 ____try:
-________url_ov = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/ticker/{sym}/overview"
-________ov = requests.get(url_ov, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
-________ex = str(ov.get("exchange", "")).upper()
-________if "HNX" in ex: res["exchange"] = "HNX"
-________elif "UPCOM" in ex: res["exchange"] = "UPCOM"
+________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
+________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________items = res_vnd.get("data", [])
+________if items and isinstance(items, list):
+____________fl = str(items[0].get("floor", "")).upper()
+____________if fl in ["HOSE", "HNX", "UPCOM"]:
+________________res["exchange"] = fl
 ____except Exception:
 ________pass
 ____return res
@@ -522,7 +527,10 @@ ____rng_20 = (df['high'].rolling(20).max() - df['low'].rolling(20).min()) / df['
 ____rng_10 = (df['high'].rolling(10).max() - df['low'].rolling(10).min()) / df['low'].rolling(10).min().replace(0, np.nan)
 ____rng_5 = (df['high'].rolling(5).max() - df['low'].rolling(5).min()) / df['low'].rolling(5).min().replace(0, np.nan)
 ____vol_5_avg = df['volume'].rolling(5).mean()
-____df['VCP_Tight'] = (rng_5 < rng_10 * 0.75) & (rng_10 < rng_20 * 0.85) & (rng_5 < 0.08) & (vol_5_avg < df['Vol_MA20'] * 0.9)
+____high_250_tmp = df['high'].rolling(window=250, min_periods=60).max()
+____is_vcp_uptrend = (df['close'] > df['MA50']) & (df['MA50'] > df['MA150']) & (df['close'] >= high_250_tmp * 0.75)
+____df['VCP_Tight'] = is_vcp_uptrend & (rng_5 < rng_10 * 0.75) & (rng_10 < rng_20 * 0.85) & (rng_5 < 0.08) & (vol_5_avg < df['Vol_MA20'] * 0.9)
+____df['Bottom_Base'] = (df['close'] < df['MA150']) & (rng_20 <= 0.10) & (df['CMF_20'] >= 0.05) & (df['AD_Line'] > df['AD_MA20'])
 ____df['Spread'] = df['high'] - df['low']
 ____df['Spread_MA20'] = df['Spread'].rolling(window=20).mean()
 ____df['Close_Pos'] = ((df['close'] - df['low']) / hl_diff).fillna(0.5)
@@ -753,6 +761,7 @@ ____mfi_val = float(last['MFI'])
 ____cmf_val = float(last['CMF_20']) if pd.notna(last['CMF_20']) else 0.0
 ____close_pos = float(last['Close_Pos']) if pd.notna(last['Close_Pos']) else 0.5
 ____is_vcp = bool(last['VCP_Tight']) or bool(prev['VCP_Tight'])
+____is_bottom_base = bool(last['Bottom_Base']) or bool(prev['Bottom_Base'])
 ____ma20_val = float(last['MA20'])
 ____ma50_val = float(last['MA50'])
 ____ma150_val = float(last['MA150'])
@@ -828,28 +837,58 @@ ____has_rt = (rt_info is not None) and (rt_info.get("volume", 0) > 0 or abs(nn_n
 ____nn_note = f" + NN mua {nn_net/1000:,.0f}k ({nn_pct_vol:+.1f}% Vol)" if nn_pct_vol >= 3.0 else (f" | ⚠️ NN bán {nn_net/1000:,.0f}k ({nn_pct_vol:+.1f}% Vol)" if nn_pct_vol <= -5.0 else "")
 ____buy_score = (1 if (is_uptrend and last['MACD'] > last['Signal_Line']) else 0) + (1 if mandatory_buy_gate else 0) + (1 if (vol_ratio >= 105.0 and curr_p >= prev_p and mfi_val >= 45 and money_flow_confirmed) else 0) + (1 if is_good_entry else 0) + (1 if rr_ratio >= 1.5 else 0) + (1 if is_sepa_stage2 else 0)
 ____sell_score = (1 if last['MACD'] < last['Signal_Line'] else 0) + (1 if curr_p < ma20_val else 0) + (1 if (curr_p < cloud_bot or st_dir == -1) else 0) + (1 if (bearish_div or is_vsa_bearish) else 0) + (2 if (z_score > 2.5 or (rsi_val > 76 and mfi_val > 80 and not is_uptrend)) else (1 if (rsi_val > 80 or mfi_val > 85) else 0))
+____# 0. BO LOC BAT DAY HOI KY THUAT T+3 (MEAN REVERSION KHI THI TRUONG XAU)
+____has_reversal_candle = any(k in vsa_pattern for k in ["Nhấn chìm Tăng", "Nến Búa", "VSA SOS"]) or ("RŨ BỎ SPRING" in radar_label)
+____is_oversold = (z_score <= -1.25) or (rsi_val <= 36.0)
+____is_t3_rebound = (
+________is_oversold and
+________has_reversal_candle and
+________(vol_ratio >= 115.0) and
+________(nn_pct_vol >= 2.5 or (ai_is_reliable and ai_prob_t3 >= 60.0)) and
+________is_liquid and
+________(not is_vsa_bearish)
+____)
+____if is_t3_rebound:
+________reb_tp = round_vn_tick(min(ma20_val * 0.995, curr_p * 1.075), exchange)
+________reb_sl = round_vn_tick(float(last['low']) * 0.99, exchange)
+________if reb_sl >= curr_p * 0.985:
+____________reb_sl = round_vn_tick(curr_p * 0.96, exchange)
+________reb_risk = max(curr_p - reb_sl, 10.0)
+________reb_reward = max(reb_tp - curr_p, 0.0)
+________reb_rr = round(reb_reward / reb_risk, 2)
+________if reb_rr >= 1.3:
+____________stop_loss, take_profit, rr_ratio = reb_sl, reb_tp, reb_rr
 ____# 1. CHAM DIEM CHUYEN BIET SONG NGAN T+3 - T+5 (Score_Short)
 ____s_short = 0.0
-____if is_st_green: s_short += 14.0
-____if is_adx_strong: s_short += 10.0
-____if vol_ratio >= 150.0 and curr_p > prev_p: s_short += 18.0
-____elif vol_ratio >= 120.0 and curr_p >= prev_p: s_short += 10.0
-____if close_pos >= 0.75: s_short += 10.0
-____if cmf_val >= 0.08: s_short += 12.0
-____elif cmf_val > 0.03: s_short += 6.0
-____if is_short_entry: s_short += 12.0
-____if rr_ratio >= 1.5: s_short += 8.0
-____if ai_is_reliable and ai_prob_t3 >= 65.0: s_short += 16.0
-____elif ai_is_reliable and ai_prob_t3 >= 56.0: s_short += 8.0
-____if nn_pct_vol >= 5.0: s_short += 8.0
-____elif nn_pct_vol <= -6.0: s_short -= 12.0
-____if (not is_short_entry) or has_overhead_res or bearish_div or is_bull_trap or is_near_ceiling or (not mandatory_buy_gate):
-________s_short -= 35.0
+____if is_t3_rebound and rr_ratio >= 1.3:
+________s_short += 48.0
+________if has_reversal_candle: s_short += 12.0
+________if nn_pct_vol >= 3.0: s_short += 12.0
+________if ai_is_reliable and ai_prob_t3 >= 60.0: s_short += 16.0
+________if rr_ratio >= 1.8: s_short += 8.0
+____else:
+________if is_st_green: s_short += 14.0
+________if is_adx_strong: s_short += 10.0
+________if vol_ratio >= 150.0 and curr_p > prev_p: s_short += 18.0
+________elif vol_ratio >= 120.0 and curr_p >= prev_p: s_short += 10.0
+________if close_pos >= 0.75: s_short += 10.0
+________if cmf_val >= 0.08: s_short += 12.0
+________elif cmf_val > 0.03: s_short += 6.0
+________if is_short_entry: s_short += 12.0
+________if rr_ratio >= 1.5: s_short += 8.0
+________if ai_is_reliable and ai_prob_t3 >= 65.0: s_short += 16.0
+________elif ai_is_reliable and ai_prob_t3 >= 56.0: s_short += 8.0
+________if nn_pct_vol >= 5.0: s_short += 8.0
+________elif nn_pct_vol <= -6.0: s_short -= 12.0
+________if (not is_short_entry) or has_overhead_res or bearish_div or is_bull_trap or is_near_ceiling or (not mandatory_buy_gate):
+____________s_short -= 35.0
+________s_short += radar_bonus
 ____score_short = int(np.clip(round(s_short), 0, 100))
 ____# 2. CHAM DIEM CHUYEN BIET TRUNG HAN 3 TUAN - VAI THANG (Score_Swing)
 ____s_swing = 0.0
 ____if is_sepa_stage2: s_swing += 26.0
 ____if is_vcp: s_swing += 14.0
+____if is_bottom_base: s_swing += 10.0
 ____if is_st_green and (curr_p > ma50_val): s_swing += 14.0
 ____if is_adx_strong: s_swing += 10.0
 ____if money_flow_confirmed: s_swing += 10.0
@@ -861,11 +900,10 @@ ____if fund_info.get("roe") is not None and fund_info["roe"] < 5.0: s_swing -= 2
 ____if fund_info.get("de") is not None and fund_info["de"] > 2.2: s_swing -= 12.0
 ____if bearish_div or is_bull_trap or (not is_liquid) or is_overextended:
 ________s_swing -= 35.0
-____s_short += radar_bonus
 ____s_swing += radar_bonus
 ____score_swing = int(np.clip(round(s_swing), 0, 100))
 ____# 3. ALPHA SCORE TONG HOP
-____raw_alpha = 0.55 * score_short + 0.45 * score_swing
+____raw_alpha = max(float(score_short) * 0.85, 0.55 * score_short + 0.45 * score_swing) if is_t3_rebound else (0.55 * score_short + 0.45 * score_swing)
 ____fa_warn = ""
 ____if fund_info.get("roe") is not None and fund_info["roe"] < 0:
 ________fa_warn += f" | ⚠️ Lỗ (ROE {fund_info['roe']}%)"
@@ -873,14 +911,17 @@ ____if fund_info.get("de") is not None and fund_info["de"] > 2.5:
 ________fa_warn += f" | ⚠️ Nợ cao (D/E {fund_info['de']})"
 ____if beta_val > 1.8:
 ________fa_warn += f" | ⚠️ Biến động gắt (Beta {beta_val})"
-____if has_overhead_res:
+____if has_overhead_res and not is_t3_rebound:
 ________fa_warn += " | ⚠️ Sát kháng cự cứng"
 ____alpha_score = int(np.clip(round(raw_alpha), 0, 100))
 ____ai_note = f" | AI T+3: {ai_prob_t3:.0f}%" if ai_is_reliable else ""
-____vcp_note = " + Nén VCP" if is_vcp else ""
+____vcp_note = " + Nén VCP" if is_vcp else (" + Tạo nền đáy" if is_bottom_base else "")
 ____if is_bull_trap:
 ________trang_thai = "🚨 CẢNH BÁO BẪY GIÁ / UPTHRUST"
 ________ly_do = f"Tín hiệu phân phối/bẫy giá ({vsa_pattern}, Vol {vol_ratio:.0f}%, RSI {rsi_val:.0f}){nn_note}{fa_warn}"
+____elif is_t3_rebound and rr_ratio >= 1.3 and score_short >= 68:
+________trang_thai = "⚡ SĂN NHỊP HỒI T+3 (BẮT ĐÁY)"
+________ly_do = f"Quá bán (Z={z_score:+.1f}, RSI {rsi_val:.0f}) + {vsa_pattern}, Vol {vol_ratio:.0f}%, Mục tiêu hồi MA20 (R:R {rr_ratio}:1){nn_note}{ai_note}{fa_warn}"
 ____elif is_vol_breakout and is_good_entry and rr_ratio >= 1.5 and sell_score <= 1:
 ________trang_thai = "🔥 BÙNG NỔ VOL + ĐIỂM MUA CHUẨN"
 ________ly_do = f"ST Xanh + ADX {adx_val:.0f}{vcp_note}, Vol {vol_ratio:.0f}% ({avg_val_20_bil:.1f} tỷ/P), R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
@@ -908,10 +949,11 @@ ________ly_do = f"Giữ xu hướng{vcp_note}, ADX {adx_val:.0f}, R:R {rr_ratio}
 ____else:
 ________trang_thai = "⚪ ĐỨNG NGOÀI QUAN SÁT"
 ________ly_do = f"Chưa đạt chuẩn xu hướng (ST {'Xanh' if is_st_green else 'Đỏ'}, ADX {adx_val:.0f}){nn_note}{fa_warn}"
-____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "score_short": score_short, "score_swing": score_swing, "cat_lo": stop_loss, "chot_loi": take_profit, "sl_swing": sl_swing, "tp_swing": tp_swing, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "is_vcp": is_vcp, "vsa_pattern": vsa_pattern, "radar_label": radar_label, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange}
+____return {"trang_thai": trang_thai, "ly_do": ly_do, "buy_score": buy_score, "sell_score": sell_score, "alpha_score": alpha_score, "score_short": score_short, "score_swing": score_swing, "cat_lo": stop_loss, "chot_loi": take_profit, "sl_swing": sl_swing, "tp_swing": tp_swing, "rr_ratio": rr_ratio, "dist_ma20_pct": dist_ma20_pct, "ma20": round_vn_tick(ma20_val, exchange), "z_score": round(z_score, 2), "is_sepa_stage2": is_sepa_stage2, "is_vcp": is_vcp, "is_bottom_base": is_bottom_base, "vsa_pattern": vsa_pattern, "radar_label": radar_label, "avg_val_20_bil": round(avg_val_20_bil, 1), "is_liquid": is_liquid, "adx": adx_val, "plus_di": plus_di, "minus_di": minus_di, "st_val": st_val, "st_dir": st_dir, "exchange": exchange, "is_t3_rebound": is_t3_rebound}
 def run_strategy_backtest(df_clean: pd.DataFrame, mkt_ret_150: float = 0.0, beta_val: float = 1.0):
 ____df_bt = df_clean.tail(150).copy().reset_index(drop=True)
 ____in_pos = False
+____trade_mode = "TREND"
 ____entry_p, sl_p, tp_p, atr_entry, days_held = 0.0, 0.0, 0.0, 0.0, 0
 ____trades, hold_days_list, equity_curve, daily_strat_rets = [], [], [1.0], []
 ____FEE_TAX_ROUNDTRIP = 0.0045
@@ -925,12 +967,22 @@ ____________cloud_top_prev = max(float(prev['Senkou_A']), float(prev['Senkou_B']
 ____________cmf_ok = float(prev['CMF_20']) > 0.05 if pd.notna(prev['CMF_20']) else True
 ____________ad_ok = float(prev['AD_Line']) > float(prev['AD_MA20'])
 ____________cond_trend = (prev['MACD'] > prev['Signal_Line']) and (prev['ST_Dir'] == 1) and (prev['ADX'] >= 22.0) and (prev['Plus_DI'] > prev['Minus_DI']) and (float(prev['close']) > float(prev['MA50'])) and (float(prev['close']) > cloud_top_prev)
+____________prev_z = float(prev['Z_Score']) if pd.notna(prev['Z_Score']) else 0.0
+____________prev_rsi = float(prev['RSI']) if pd.notna(prev['RSI']) else 50.0
+____________prev_cpos = float(prev['Close_Pos']) if pd.notna(prev['Close_Pos']) else 0.5
+____________cond_rebound = ((prev_z <= -1.3) or (prev_rsi <= 35.0)) and (prev['Vol_Ratio'] >= 115.0) and (prev_cpos >= 0.65) and (float(prev['close']) >= float(prev['open']))
 ____________if cond_trend and cmf_ok and ad_ok and (-1.5 <= dist_ma20 <= 5.0) and (prev['Vol_Ratio'] >= 110):
-________________in_pos, days_held = True, 0
+________________in_pos, trade_mode, days_held = True, "TREND", 0
 ________________entry_p = float(row['open'])
 ________________atr_entry = float(prev['ATR'])
 ________________sl_p = entry_p - 2.0 * atr_entry
 ________________tp_p = entry_p + 3.5 * atr_entry
+____________elif cond_rebound:
+________________in_pos, trade_mode, days_held = True, "REBOUND", 0
+________________entry_p = float(row['open'])
+________________atr_entry = float(prev['ATR'])
+________________sl_p = min(float(prev['low']) * 0.99, entry_p * 0.955)
+________________tp_p = min(float(prev['MA20']) * 0.995, entry_p * 1.07)
 ____________equity_curve.append(curr_eq)
 ____________daily_strat_rets.append(0.0)
 ________else:
@@ -938,10 +990,11 @@ ____________days_held += 1
 ____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
 ____________equity_curve.append(curr_eq * (1 + daily_ret))
 ____________daily_strat_rets.append(daily_ret)
-____________if float(row['high']) >= entry_p + 2.2 * atr_entry:
-________________sl_p = max(sl_p, float(row['high']) - 1.5 * atr_entry)
-____________elif float(row['high']) >= entry_p + 1.5 * atr_entry:
-________________sl_p = max(sl_p, entry_p * 1.005)
+____________if trade_mode == "TREND":
+________________if float(row['high']) >= entry_p + 2.2 * atr_entry:
+____________________sl_p = max(sl_p, float(row['high']) - 1.5 * atr_entry)
+________________elif float(row['high']) >= entry_p + 1.5 * atr_entry:
+____________________sl_p = max(sl_p, entry_p * 1.005)
 ____________if days_held >= 2:
 ________________if float(row['close']) <= sl_p or float(row['low']) <= sl_p * 0.985:
 ____________________exit_p = min(sl_p, float(row['close']))
@@ -952,7 +1005,11 @@ ________________elif float(row['high']) >= tp_p:
 ____________________trades.append(((tp_p - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
 ____________________hold_days_list.append(days_held)
 ____________________in_pos = False
-________________elif (row['ST_Dir'] == -1) or ((row['MACD'] < row['Signal_Line']) and (row['close'] < row['MA20'])):
+________________elif trade_mode == "REBOUND" and days_held >= 5:
+____________________trades.append(((float(row['close']) - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
+____________________hold_days_list.append(days_held)
+____________________in_pos = False
+________________elif trade_mode == "TREND" and ((row['ST_Dir'] == -1) or ((row['MACD'] < row['Signal_Line']) and (row['close'] < row['MA20']))):
 ____________________trades.append(((float(row['close']) - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
 ____________________hold_days_list.append(days_held)
 ____________________in_pos = False
@@ -1005,7 +1062,7 @@ ____recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(cur
 ____st.divider()
 ____m1, m2, m3, m4, m5, m6 = st.columns(6)
 ____m1.metric(f"Giá hiện tại ({exchange})", f"{current_price:,.0f} đ", f"Vol: {float(df_clean['Vol_Ratio'].iloc[-1]):.0f}% | TB: {sig['avg_val_20_bil']} tỷ")
-____sepa_lbl = "✅ SEPA S2" + (" + VCP" if sig["is_vcp"] else "") if sig["is_sepa_stage2"] else ("🎯 Nén VCP" if sig["is_vcp"] else "⚠️ Chưa đạt SEPA")
+____sepa_lbl = ("✅ SEPA S2" + (" + VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "⚠️ Chưa đạt SEPA"))
 ____m2.metric("Alpha Score & SEPA/VCP", f"{sig['alpha_score']} / 100 đ", sepa_lbl, delta_color="off")
 ____m3.metric(f"ST ({'🟢 XANH' if sig['st_dir']==1 else '🔴 ĐỎ'}) & ADX", f"ADX: {sig['adx']:.1f}", f"+DI: {sig['plus_di']:.1f} | -DI: {sig['minus_di']:.1f}", delta_color="off")
 ____nn_src_lbl = f"NN ({rt_info.get('source','RT')}): {rt_info['nn_net']/1000:+,.0f}k" if rt_info else "Chưa có DL RT"
@@ -1070,7 +1127,7 @@ ________src_tag = rt_info.get("source", "RT") if rt_info else "API"
 ________nn_txt = f"🟢 +{nn_k:,.0f}k ({src_tag})" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k ({src_tag})" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k ({src_tag})")
 ________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0, "volume": 0.0}
 ________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pseudo_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_merged, beta_val=capm["beta"], market_regime=market_regime, ai_prob_t3=ai_prob_t3, rs_20d=capm["rs_20d"])
-________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else "➖ Chưa")
+________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "➖ Chưa"))
 ________return {
 ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Alpha (100đ)": sig["alpha_score"], "Score_Short": sig["score_short"], "Score_Swing": sig["score_swing"],

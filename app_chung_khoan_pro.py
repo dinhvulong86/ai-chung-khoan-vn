@@ -1157,19 +1157,33 @@ def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_l
 ____df_hist = get_stock_data(ma_cp, days=90)
 ____if df_hist.empty: return gia_vao, "⏳ ĐANG NẮM GIỮ", "-"
 ____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
-____for _, r in df_hist[df_hist['time'] >= ngay_vao].iterrows():
-________is_closed_day = (str(r['time']) < today_str)
-________# 1. Chot loi khi gia cao nhat trong phien cham muc tieu
+____df_sub = df_hist[df_hist['time'] >= ngay_vao].reset_index(drop=True)
+____if df_sub.empty: return gia_vao, "⏳ ĐANG NẮM GIỮ", "-"
+____for idx, r in df_sub.iterrows():
+________t_str = str(r['time'])
+________is_closed_day = (t_str < today_str)
+________# 1. Bo qua T+0 va T+1 vi co phieu chua ve tai khoan (Luat T+2.5 Viet Nam)
+________if idx < 2:
+____________continue
+________# 2. Tu phien T+2 (idx >= 2) tro di, hang da ve tai khoan moi kiem tra chot loi / cat lo
 ________if float(r['high']) >= chot_loi:
-____________return chot_loi, "🎉 ĐẠT CHỐT LỜI", r['time']
-________# 2. Cat lo: Kich hoat theo gia dong cua cuoi ngay (hoac thung qua sau >1.5% ngay trong phien)
+____________return chot_loi, "🎉 ĐẠT CHỐT LỜI", t_str
 ________if float(r['low']) <= cat_lo * 0.985:
-____________return round(cat_lo * 0.985, 0), "🛑 THỦNG SÂU CẮT LỖ", r['time']
+____________return round(cat_lo * 0.985, 0), "🛑 THỦNG SÂU CẮT LỖ", t_str
 ________if is_closed_day and float(r['close']) <= cat_lo:
-____________return float(r['close']), "🛑 ĐÓNG CỬA THỦNG CẮT LỖ", r['time']
-____curr_c = float(df_hist['close'].iloc[-1])
-____warn_sl = "⚠️ SÁT MỐC CẮT LỖ" if curr_c <= cat_lo * 1.015 else "⏳ ĐANG NẮM GIỮ"
-____return curr_c, warn_sl, "-"
+____________return float(r['close']), "🛑 ĐÓNG CỬA THỦNG CẮT LỖ", t_str
+____curr_c = float(df_sub['close'].iloc[-1])
+____days_held = len(df_sub) - 1
+____pnl_pct = ((curr_c - gia_vao) / gia_vao) * 100 - 0.45
+____if days_held < 2:
+________status_lbl = f"🔒 CHỜ HÀNG VỀ (T+{days_held})"
+____elif curr_c <= cat_lo * 1.015:
+________status_lbl = "⚠️ SÁT MỐC CẮT LỖ (HÀNG ĐÃ VỀ)"
+____elif days_held >= 3 and pnl_pct >= 3.0:
+________status_lbl = f"💰 ĐẾN HẠN T+{days_held} (CÓ LÃI — CHỦ ĐỘNG CHỐT)"
+____else:
+________status_lbl = f"⏳ ĐANG NẮM GIỮ (T+{days_held})"
+____return curr_c, status_lbl, "-"
 DEFAULT_TOP_125 = ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS','ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB','CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','HPG','HSG','NKG','VGS','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','GEG','NT2','PC1','REE','GEX','FPT','CMG','ELC','CTR','VGI','DGC','DCM','DPM','CSV','LAS','GVR','PHR','DRC','MWG','MSN','PNJ','DGW','FRT','VNM','SAB','KDC','MCH','PAN','DBC','BAF','HAG','ANV','VHC','GMD','HAH','VSC','VOS','VJC','HVN','CTD','VCG','HHV','LCG','FCN','CII','KSB','HT1','TNG','VGT','MSH','VCS','PTB')
 DANH_MUC_NHOM = {
 ____"🌐 Top Cổ phiếu Sôi động nhất Thị trường (Động)": "DYNAMIC",
@@ -1302,7 +1316,8 @@ ____________________atr_v = max(float(pr["ATR_Val"]), 10.0)
 ____________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
 ____________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']}\n\nĐiểm T+3: **{pr['Score_Short']}/100đ** ({pr['AI Xác suất T+3']})")
 ____________________st.write(f"• Giá TT: **{pc:,.0f}đ** | Vol: **{pr['Vol (%)']}** | {pr['Khối ngoại (NN)']}")
-____________________st.write(f"• Giá mua tối đa: **<= {pr['Max_Buy_Short']:,.0f}đ**")
+____________________max_b_disp = round_vn_tick(pc * 1.02, pr["Sàn"]) if "SĂN NHỊP HỒI" in str(pr["Khuyến nghị"]) else pr["Max_Buy_Short"]
+____________________st.write(f"• Giá mua tối đa: **<= {max_b_disp:,.0f}đ**")
 ____________________st.write(f"• 🎯 Chốt lời T+3–T+5: **{ptp:,.0f}đ ({tp_pct:+.1f}%)**")
 ____________________st.write(f"• 🛡️ Kéo hòa vốn: Khi chạm **{trail_be:,.0f}đ**")
 ____________________st.write(f"• 🛑 Cắt lỗ nhanh: Thủng **{psl:,.0f}đ ({sl_pct:.1f}%)**")

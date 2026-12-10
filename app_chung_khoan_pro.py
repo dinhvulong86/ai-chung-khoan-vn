@@ -140,8 +140,8 @@ ________meta_res = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'},
 ________is_fresh = False
 ________if isinstance(meta_res, list) and len(meta_res) > 0:
 ____________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
-____________commit_dt = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ")
-____________if (datetime.utcnow() - commit_dt).total_seconds() <= 16 * 3600:
+____________commit_dt = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+____________if (datetime.now(timezone.utc) - commit_dt).total_seconds() <= 16 * 3600:
 ________________is_fresh = True
 ________if is_fresh:
 ____________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
@@ -837,7 +837,8 @@ ____raw_tp_swing = max(high_60 * 1.05, curr_p + 5.0 * atr_val)
 ____raw_sl_swing = min(raw_sl, ma50_val * 0.985) if ma50_val < curr_p else (curr_p - 3.0 * atr_val)
 ____stop_loss = round_vn_tick(raw_sl, exchange)
 ____take_profit = round_vn_tick(raw_tp, exchange)
-____sl_swing = round_vn_tick(max(raw_sl_swing, curr_p * 0.91), exchange)
+____max_sl_swing_pct = 0.09 if exchange == "HOSE" else (0.12 if exchange == "HNX" else 0.16)
+____sl_swing = round_vn_tick(max(raw_sl_swing, curr_p * (1.0 - max_sl_swing_pct)), exchange)
 ____tp_swing = round_vn_tick(raw_tp_swing, exchange)
 ____risk_per_share = max(curr_p - stop_loss, 10.0)
 ____reward_per_share = max(take_profit - curr_p, 0.0)
@@ -1081,8 +1082,14 @@ ____ai_pseudo_pct = 1.5 if (ai_is_reliable and ai_prob_t3 >= 65.0) else (0.6 if 
 ____sig = evaluate_stock_signals(df_clean, ai_pct_change=ai_pseudo_pct, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info, beta_val=beta_val, market_regime=vn_regime["status"], ai_prob_t3=ai_prob_t3, rs_20d=capm["rs_20d"])
 ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_val=beta_val)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
-____effective_nav = nav_von * (vn_regime["scale"] if vn_regime["scale"] > 0 else 1.0)
-____recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100)
+____is_emergency_rebound = sig.get("is_t3_rebound", False) and (vn_regime["status"] in ["BEAR", "CRASH"])
+____if vn_regime["scale"] <= 0 and not is_emergency_rebound:
+________effective_nav = 0.0
+________recommended_shares = 0
+____else:
+________applied_scale = 0.25 if (vn_regime["scale"] <= 0 and is_emergency_rebound) else vn_regime["scale"]
+________effective_nav = nav_von * applied_scale
+________recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100)
 ____st.divider()
 ____m1, m2, m3, m4, m5, m6 = st.columns(6)
 ____m1.metric(f"Giá hiện tại ({exchange})", f"{current_price:,.0f} đ", f"Vol: {float(df_clean['Vol_Ratio'].iloc[-1]):.0f}% | TB: {sig['avg_val_20_bil']} tỷ")
@@ -1101,6 +1108,8 @@ ____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick
 ____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_chot_loi-current_price)/current_price)*100:+.1f}%)**")
 ____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
 ____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
+____if effective_nav == 0:
+________st.error("🚨 MASTER GATE (V9.0.1): Thị trường đang ở trạng thái rủi ro cao (scale = 0%) — Hệ thống tự động khóa giải ngân mới để bảo toàn vốn!")
 ____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Phí/Thuế thực tế 0.45% & Cắt lỗ đóng cửa):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
 ____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}%", delta_color="off")
@@ -1173,10 +1182,16 @@ ____________"Điểm Số": int(sig['buy_score']), "Khuyến nghị": sig["trang
 ________}
 ____except Exception:
 ________return None
-def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_lo: float, chot_loi: float):
+@st.cache_data(ttl=120, show_spinner=False)
+def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_lo: float, chot_loi: float, rt_close: float = 0.0, rt_high: float = 0.0, rt_low: float = 0.0):
 ____df_hist = get_stock_data(ma_cp, days=90)
-____if df_hist.empty: return gia_vao, "⏳ ĐANG NẮM GIỮ", "-"
+____if df_hist.empty: return (rt_close if rt_close > 0 else gia_vao), "⏳ ĐANG NẮM GIỮ", "-"
 ____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
+____if rt_close > 0 and str(df_hist['time'].iloc[-1]) == today_str:
+________df_hist.loc[df_hist.index[-1], 'close'] = rt_close
+________df_hist.loc[df_hist.index[-1], 'high'] = max(float(df_hist['high'].iloc[-1]), rt_high)
+________if rt_low > 0:
+____________df_hist.loc[df_hist.index[-1], 'low'] = min(float(df_hist['low'].iloc[-1]), rt_low)
 ____df_sub = df_hist[df_hist['time'] >= ngay_vao].reset_index(drop=True)
 ____if df_sub.empty: return gia_vao, "⏳ ĐANG NẮM GIỮ", "-"
 ____for idx, r in df_sub.iterrows():
@@ -1327,8 +1342,10 @@ ____________scols = st.columns(len(df_picks_short))
 ____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
 ________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
-________________eff_v = nav_tab2 * (cp_ex["scale"] if cp_ex["scale"] > 0 else 0.25)
-________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+________________is_reb_pick = "SĂN NHỊP HỒI" in str(pr["Khuyến nghị"])
+________________eff_scale = cp_ex["scale"] if cp_ex["scale"] > 0 else (0.25 if is_reb_pick else 0.0)
+________________eff_v = nav_tab2 * eff_scale
+________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100) if eff_v > 0 else 0
 ________________with scols[idx]:
 ____________________tp_pct = ((ptp - pc) / pc) * 100
 ____________________sl_pct = ((psl - pc) / pc) * 100
@@ -1357,8 +1374,8 @@ ____________wcols = st.columns(len(df_picks_swing))
 ____________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
 ________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
 ________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
-________________eff_v = nav_tab2 * (cp_ex["scale"] if cp_ex["scale"] > 0 else 0.5)
-________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100)
+________________eff_v = nav_tab2 * cp_ex["scale"]
+________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100) if eff_v > 0 else 0
 ________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
 ________________with wcols[idx]:
 ____________________tp_pct_w = ((ptp_w - pc) / pc) * 100
@@ -1384,7 +1401,7 @@ ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v85.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v901.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
 ____with st.form("form_them_ma"):
@@ -1439,7 +1456,8 @@ ____________gdt = float(it.get("Giá đóng tay (đ)", 0) or 0)
 ____________if gdt > 0:
 ________________gk, kq_nk, nd = gdt, ("✅ CHỐT LÃI" if ((gdt-gv)/gv*100-0.45)>0 else "🔻 CẮT LỖ"), str(it.get("Ngày đóng", ""))
 ____________else:
-________________gk, kq_nk, nd = check_journal_trade_history(mc, str(it.get("Ngày vào", "")), gv, float(it.get("Cắt lỗ (đ)", 0) or 0), float(it.get("Chốt lời (đ)", 0) or 0))
+________________rt_item = iboard_dict.get(mc, {}) if iboard_dict else {}
+________________gk, kq_nk, nd = check_journal_trade_history(mc, str(it.get("Ngày vào", "")), gv, float(it.get("Cắt lỗ (đ)", 0) or 0), float(it.get("Chốt lời (đ)", 0) or 0), float(rt_item.get("close", 0) or 0), float(rt_item.get("high", 0) or 0), float(rt_item.get("low", 0) or 0))
 ____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (%)": f"{((gk-gv)/gv)*100-0.45:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
 ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)

@@ -18,26 +18,37 @@ st.markdown("Nâng cấp V8.0: **Tự động kéo Bảng điện & Khối ngo�
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.rerun()
-import base64
+import base64, io
+JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"
+JOURNAL_GH_FILE = "nhat_ky_giao_dich.csv"
+
 def load_journal_from_github() -> list:
 ____default_rows = [{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13254, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá 13.254"}]
 ____try:
-________url_raw = "https://raw." + f"https://githubusercontent.com{int(datetime.utcnow().timestamp())}"
-________df_j = pd.read_csv(url_raw)
-________if not df_j.empty:
-____________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
-____________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
-____________return df_j.to_dict("records")
+________token = st.secrets.get("GITHUB_TOKEN", "")
+________if token:
+____________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{JOURNAL_GH_FILE}"
+____________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+____________r = requests.get(api_url, headers=headers, timeout=6)
+____________if r.status_code == 200:
+________________raw_csv = base64.b64decode(r.json()["content"]).decode("utf-8-sig")
+________________df_j = pd.read_csv(io.StringIO(raw_csv))
+________________if not df_j.empty:
+____________________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
+____________________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
+____________________return df_j.to_dict("records")
 ____except Exception:
 ________pass
 ____return default_rows
+
 def save_journal_to_github(records: list) -> bool:
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________if not token:
+____________st.error("⚠️ Chưa tìm thấy GITHUB_TOKEN trong Secrets!")
 ____________return False
-________api_url = "https://api." + "https://github.com"
-________headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.v3+json"}
+________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{JOURNAL_GH_FILE}"
+________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
 ________sha = None
 ________r_get = requests.get(api_url, headers=headers, timeout=8)
 ________if r_get.status_code == 200:
@@ -45,13 +56,18 @@ ____________sha = r_get.json().get("sha")
 ________csv_str = pd.DataFrame(records).to_csv(index=False)
 ________payload = {
 ____________"message": f"Update nhat_ky_lenh ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
-____________"content": base64.b64encode(csv_str.encode("utf-8")).decode("utf-8")
+____________"content": base64.b64encode(csv_str.encode("utf-8-sig")).decode("utf-8")
 ________}
 ________if sha:
 ____________payload["sha"] = sha
 ________r_put = requests.put(api_url, json=payload, headers=headers, timeout=10)
-________return r_put.status_code in (200, 201)
-____except Exception:
+________if r_put.status_code in (200, 201):
+____________return True
+________else:
+____________st.error(f"❌ Lỗi lưu GitHub ({r_put.status_code}): {r_put.text}")
+____________return False
+____except Exception as e:
+________st.error(f"❌ Lỗi kết nối GitHub: {e}")
 ________return False
 if "nhat_ky_lenh" not in st.session_state:
 ____st.session_state.nhat_ky_lenh = load_journal_from_github()

@@ -961,7 +961,7 @@ ________ly_do = f"Xu hướng yếu (ADX {adx_val:.0f}), biên độ 20P {range_
 ____elif sell_score >= 3:
 ________trang_thai = "🔴 CẢNH BÁO BÁN / CHỐT LỜI"
 ________ly_do = f"Gãy hỗ trợ MA20/ST Đỏ hoặc quá căng (Z={z_score:+.1f}, RSI {rsi_val:.0f}){nn_note}{ai_note}{fa_warn}"
-____elif mandatory_buy_gate and buy_score >= 4 and rr_ratio >= 1.5 and sell_score <= 1:
+____elif mandatory_buy_gate and buy_score >= 4 and rr_ratio >= 1.5 and sell_score <= 1 and ("XẢ HÀNG" not in radar_label):
 ________trang_thai = "🟢 TÍN HIỆU MUA ĐẸP (R:R TỐT)"
 ________ly_do = f"ST Xanh + ADX {adx_val:.0f}{vcp_note}, CMF {cmf_val:+.2f}, R:R {rr_ratio}:1{nn_note}{ai_note}{fa_warn}"
 ____elif buy_score >= 3 and sell_score <= 2:

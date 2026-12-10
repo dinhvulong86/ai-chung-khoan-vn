@@ -324,7 +324,7 @@ ____else:
 ________return 1.0
 ____# Giảm nhẹ 10% hệ số khuếch đại đầu phiên sáng để tránh nhiễu lệnh ATO
 ____raw_mult = 225.0 / float(elapsed)
-____return round(min(raw_mult * 0.90, 8.0), 2) if elapsed < 60 else round(min(raw_mult, 4.5), 2)
+____return round(min(raw_mult * 0.85, 3.5), 2) if elapsed < 60 else round(min(raw_mult, 3.0), 2)
 @st.cache_data(ttl=300, show_spinner=False)
 def merge_realtime_iboard(df_hist: pd.DataFrame, symbol: str, iboard_data: dict) -> tuple:
 ____if df_hist.empty or not iboard_data or symbol not in iboard_data:

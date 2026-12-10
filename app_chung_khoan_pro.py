@@ -2,9 +2,9 @@ raw_code = r"""
 import streamlit as st
 import pandas as pd
 import numpy as np
-import requests
+import requests 
 import yfinance as yf
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
@@ -12,9 +12,9 @@ from sklearn.metrics import accuracy_score
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V8.0 Pro - Dynamic Alpha & Auto Realtime)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V8.0 Pro)")
-st.markdown("Nâng cấp V8.0: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.1 - Hybrid Intelligence Foundation)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.1)")
+st.markdown("Nâng cấp V9.0.1: **Nền tảng Hybrid Intelligence + Vá lỗi quản trị vốn khi thị trường sập + Chuẩn hóa cắt lỗ theo sàn + Tối ưu tốc độ Nhật ký**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)

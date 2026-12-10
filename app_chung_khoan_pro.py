@@ -1382,7 +1382,7 @@ ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v85.csv", mime="text/csv")
 with tab3:
-____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập & Chỉnh Sửa Trực Tiếp)")
+____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
 ____with st.form("form_them_ma"):
 ________fc1, fc2, fc3, fc4, fc5 = st.columns((1.2, 1.3, 1.3, 1.3, 2))
 ________ma_luu = fc1.text_input("Mã CP:", placeholder="VD: POW, HAG").upper().strip()
@@ -1402,6 +1402,7 @@ ____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt l�
 ____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
 ____________save_journal_to_github(st.session_state.nhat_ky_lenh)
 ____________st.success(f"Đã lưu lệnh {ma_luu}!")
+____________st.rerun()
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
 ________edited_df = st.data_editor(
@@ -1410,11 +1411,20 @@ ____________num_rows="dynamic",
 ____________use_container_width=True,
 ____________key="editor_nk"
 ________)
-________if st.button("💾 Lưu & Cập nhật tính toán bảng Nhật ký"):
+________btn_c1, btn_c2, btn_c3 = st.columns((1.5, 2.2, 1.3))
+________if btn_c1.button("💾 Lưu & Cập nhật bảng Nhật ký", use_container_width=True):
 ____________new_records = edited_df.to_dict('records')
 ____________st.session_state.nhat_ky_lenh = new_records
 ____________if save_journal_to_github(new_records):
 ________________st.toast("✅ Đã lưu vĩnh viễn Nhật ký lên GitHub!")
+____________st.rerun()
+________del_options = [f"Dòng {i+1}: {r.get('Mã CP','')} (Vào {r.get('Ngày vào','')} | Giá {float(r.get('Giá vào (đ)',0)):,.0f}đ)" for i, r in enumerate(st.session_state.nhat_ky_lenh)]
+________sel_del = btn_c2.selectbox("Chọn dòng cần xóa:", del_options, label_visibility="collapsed")
+________if btn_c3.button("🗑️ Xóa dòng đã chọn", use_container_width=True):
+____________del_idx = del_options.index(sel_del)
+____________st.session_state.nhat_ky_lenh.pop(del_idx)
+____________if save_journal_to_github(st.session_state.nhat_ky_lenh):
+________________st.toast("🗑️ Đã xóa dòng và cập nhật GitHub!")
 ____________st.rerun()
 ________bang_cd = []
 ________for it in edited_df.to_dict('records'):

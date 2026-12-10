@@ -17,6 +17,7 @@ st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu T�
 st.markdown("Nâng cấp V8.0: **Tự động kéo Bảng điện & Khối ngoại + Alpha Score Động (VCP, CMF20, Chuẩn hóa NN theo Thanh khoản) + Backtest Trailing Stop + Meta-AI**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
+____st.session_state.pop("scan_kq", None)
 ____st.rerun()
 import base64, io
 JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"

@@ -457,7 +457,7 @@ ________except Exception:
 ____________pass
 ____geo_keywords_neg = ("chiến tranh", "xung đột", "tên lửa", "trừng phạt", "thuế quan", "suy thoái", "fed tăng lãi suất", "vỡ nợ", "khủng hoảng", "bán tháo", "thiên tai", "bão lớn")
 ____try:
-________rss_world = "https://" + "https://google.com"
+________rss_world = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL2hlYWRsaW5lcy9zZWN0aW9uL3RvcGljL1dPUkxEP2hsPXZpJmdsPVZOJmNlaWQ9Vk46dmk=").decode()
 ________res_w = requests.get(rss_world, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
 ________if res_w.status_code == 200:
 ____________root_w = ET.fromstring(res_w.text)
@@ -474,7 +474,7 @@ ____except Exception:
 ________pass
 ____vn_keywords_watch = ("ngân hàng nhà nước", "nhnn", "lãi suất", "tỷ giá", "tín phiếu", "omo", "tín dụng", "trái phiếu", "đầu tư công", "chứng khoán", "ủy ban chứng khoán", "nâng hạng", "bán ròng", "giải chấp")
 ____try:
-________rss_vn = "https://" + "https://google.com"
+________rss_vn = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL2hlYWRsaW5lcy9zZWN0aW9uL3RvcGljL0JVU0lORVNTP2hsPXZpJmdsPVZOJmNlaWQ9Vk46dmk=").decode()
 ________res_v = requests.get(rss_vn, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
 ________if res_v.status_code == 200:
 ____________root_v = ET.fromstring(res_v.text)
@@ -527,7 +527,8 @@ ____pos_kw = ("lãi kỷ lục", "tăng trưởng mạnh", "chia cổ tức", "t
 ____headlines = []
 ____score = 0
 ____try:
-________rss_url = "https://" + "https://google.com" + f"co+phieu+{sym}+when:5d&hl=vi&gl=VN&ceid=VN:vi"
+________rss_base = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==").decode()
+________rss_url = f"{rss_base}co+phieu+{sym}+when:5d&hl=vi&gl=VN&ceid=VN:vi"
 ________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
 ________if res.status_code == 200:
 ____________root = ET.fromstring(res.text)

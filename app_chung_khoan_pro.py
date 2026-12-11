@@ -13,9 +13,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.2 - Macro & News Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.2)")
-st.markdown("Nâng cấp V9.0.2: **Macro Engine (DXY, S&P 500, Dầu Brent, Vàng) + News & Geopolitical Risk Intelligence + Bộ lọc tin xấu từng mã**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.3 - Market Scanner & Sector Rotation)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.3)")
+st.markdown("Nâng cấp V9.0.3: **Phễu Quét Toàn Thị Trường 3 Sàn + Bảng Xếp Hạng Sức Mạnh Ngành (Sector Rotation) + Trợ Lý Dời Cắt Lỗ Tab 3**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -880,22 +880,36 @@ ________if sym in tickers:
 ____________return sec
 ____return "Khác"
 @st.cache_data(ttl=900, show_spinner=False)
-def get_dynamic_top_tickers(fallback_tuple: tuple) -> list:
-____try:
-________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
-________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
-________items = res.get("data", [])
-________valid = []
-________for it in items:
-____________t = str(it.get("ticker", "")).strip().upper()
-____________val = float(it.get("tv") or 0) * float(it.get("cp") or 0)
-____________if len(t) == 3 and val > 0:
-________________valid.append((t, val))
-________if len(valid) >= 40:
-____________valid.sort(key=lambda x: x[1], reverse=True)
-____________return [x[0] for x in valid[:115]]
-____except Exception:
-________pass
+def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> list:
+____# Pheu tang 1: Quet nhanh toan bo bang dien (HOSE, HNX, UPCOM) chon Top co phieu thanh khoan & xung luc cao nhat
+____scored_pool = {}
+____if iboard_data:
+________for sym, d in iboard_data.items():
+____________if len(sym) == 3 and sym not in ("VNINDEX", "HNXINDEX"):
+________________val = float(d.get("volume", 0)) * float(d.get("close", 0))
+________________tc = float(d.get("tc", 0))
+________________chg = abs((float(d.get("close", 0)) - tc) / tc) if tc > 0 else 0.0
+________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0)) * 0.5
+________________if val >= 2e9:
+____________________scored_pool[sym] = val * (1.0 + chg * 5.0) + nn_abs
+____if len(scored_pool) < 60:
+________try:
+____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
+____________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+____________for it in res.get("data", []):
+________________t = str(it.get("ticker", "")).strip().upper()
+________________cp = float(it.get("cp") or 0)
+________________rp = float(it.get("rp") or cp)
+________________val = float(it.get("tv") or 0) * cp
+________________if len(t) == 3 and val >= 2e9:
+____________________chg = abs((cp - rp) / rp) if rp > 0 else 0.0
+____________________scored_pool[t] = max(scored_pool.get(t, 0.0), val * (1.0 + chg * 5.0))
+________except Exception:
+____________pass
+____if len(scored_pool) >= 40:
+________ranked = sorted(scored_pool.items(), key=lambda x: x[1], reverse=True)
+________top_list = [x[0] for x in ranked[:max_tickers]]
+________return top_list
 ____return list(fallback_tuple)
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL", ai_prob_t3: float = 50.0, rs_20d: float = 0.0):
 ____if fund_info is None:
@@ -1350,20 +1364,26 @@ ____________return round(cat_lo * 0.985, 0), "🛑 THỦNG SÂU CẮT LỖ", t_s
 ________if is_closed_day and float(r['close']) <= cat_lo:
 ____________return float(r['close']), "🛑 ĐÓNG CỬA THỦNG CẮT LỖ", t_str
 ____curr_c = float(df_sub['close'].iloc[-1])
+____max_since_entry = float(df_sub['high'].max())
 ____days_held = len(df_sub) - 1
 ____pnl_pct = ((curr_c - gia_vao) / gia_vao) * 100 - 0.45
+____max_pnl_pct = ((max_since_entry - gia_vao) / gia_vao) * 100
 ____if days_held < 2:
 ________status_lbl = f"🔒 CHỜ HÀNG VỀ (T+{days_held})"
 ____elif curr_c <= cat_lo * 1.015:
 ________status_lbl = "⚠️ SÁT MỐC CẮT LỖ (HÀNG ĐÃ VỀ)"
-____elif days_held >= 3 and pnl_pct >= 3.0:
+____elif max_pnl_pct >= 6.0 and curr_c < max_since_entry * 0.965:
+________status_lbl = f"🔔 CHỐT CHẶN LÃI (Đỉnh +{max_pnl_pct:.1f}% -> Kéo SL bảo vệ lãi)"
+____elif pnl_pct >= 4.0:
+________status_lbl = f"🛡️ DỜI CẮT LỖ VỀ HÒA VỐN ({gia_vao:,.0f}đ) — Đang lãi +{pnl_pct:.1f}%"
+____elif days_held >= 3 and pnl_pct >= 2.5:
 ________status_lbl = f"💰 ĐẾN HẠN T+{days_held} (CÓ LÃI — CHỦ ĐỘNG CHỐT)"
 ____else:
 ________status_lbl = f"⏳ ĐANG NẮM GIỮ (T+{days_held})"
 ____return curr_c, status_lbl, "-"
 DEFAULT_TOP_125 = ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS','ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB','CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','HPG','HSG','NKG','VGS','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','GEG','NT2','PC1','REE','GEX','FPT','CMG','ELC','CTR','VGI','DGC','DCM','DPM','CSV','LAS','GVR','PHR','DRC','MWG','MSN','PNJ','DGW','FRT','VNM','SAB','KDC','MCH','PAN','DBC','BAF','HAG','ANV','VHC','GMD','HAH','VSC','VOS','VJC','HVN','CTD','VCG','HHV','LCG','FCN','CII','KSB','HT1','TNG','VGT','MSH','VCS','PTB')
 DANH_MUC_NHOM = {
-____"🌐 Top Cổ phiếu Sôi động nhất Thị trường (Động)": "DYNAMIC",
+____"🌐 Toàn Thị Trường 3 Sàn (Phễu Lọc Top 150 Sôi Động Nhất)": "DYNAMIC",
 ____"🏛️ Nhóm Chứng khoán": ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS'),
 ____"🏦 Nhóm Ngân hàng": ('ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB'),
 ____"🏗️ Nhóm BĐS & KCN": ('CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','PHR','GVR'),
@@ -1440,7 +1460,7 @@ ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1
 ____only_good_bt = cs3.checkbox("🛡️ Chỉ giữ mã có Lịch sử Sóng tốt", value=False)
 ____if st.button("⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay", type="primary"):
 ________nhom_val = DANH_MUC_NHOM[nhom_chon]
-________ds_quet = get_dynamic_top_tickers(DEFAULT_TOP_125) if nhom_val == "DYNAMIC" else list(nhom_val)
+________ds_quet = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150) if nhom_val == "DYNAMIC" else list(nhom_val)
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
@@ -1448,21 +1468,44 @@ ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet
 ________with ThreadPoolExecutor(max_workers=12) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
 ____________for f in as_completed(futs):
-________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Đang chấm điểm Alpha Score Động: {xong}/{tong} mã...")
+________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")
 ________________r = f.result()
 ________________if r is not None: kq.append(r)
-________stxt.text(f"✅ Hoàn tất phân tích {tong} mã!")
+________stxt.text(f"✅ Hoàn tất phân tích {tong} mã từ toàn thị trường!")
 ________st.session_state.scan_kq = kq
 ____if st.session_state.get("scan_kq"):
 ________df_raw = pd.DataFrame(st.session_state.scan_kq)
+________# Tinh bang xep hang Suc manh Song Nganh (Sector Rotation)
+________df_sec_valid = df_raw[df_raw["Ngành"] != "Khác"].copy()
+________leading_sectors = []
+________if not df_sec_valid.empty:
+____________sec_rows = []
+____________for sec_name, grp in df_sec_valid.groupby("Ngành"):
+________________if len(grp) < 2: continue
+________________avg_chg = round(float(grp["Day_Chg"].mean()), 2)
+________________avg_alpha = round(float(grp["Alpha (100đ)"].mean()), 1)
+________________pct_green = round((len(grp[grp["Day_Chg"] > 0.1]) / len(grp)) * 100, 0)
+________________nn_sum_k = round(float(grp["NN_Net_K"].sum()), 0)
+________________top_leader = grp.sort_values(by=["Alpha (100đ)", "Day_Chg"], ascending=False).iloc[0]["Mã CP"]
+________________sec_score = round(avg_alpha * 0.5 + pct_green * 0.3 + avg_chg * 4.0 + (5.0 if nn_sum_k > 100 else 0.0), 1)
+________________sec_rows.append({"Nhóm Ngành": sec_name, "Điểm Sóng": sec_score, "TB Phiên (%)": f"{avg_chg:+.2f}%", "Tỷ lệ Xanh": f"{pct_green:.0f}% ({len(grp[grp['Day_Chg']>0.1])}/{len(grp)})", "Alpha TB": avg_alpha, "NN Ròng (k)": f"{nn_sum_k:+,.0f}k", "Mã Dẫn Dắt": top_leader})
+____________if sec_rows:
+________________df_sec_rank = pd.DataFrame(sec_rows).sort_values(by="Điểm Sóng", ascending=False).reset_index(drop=True)
+________________leading_sectors = df_sec_rank.head(3)["Nhóm Ngành"].tolist()
+________________df_raw["Alpha (100đ)"] = df_raw.apply(lambda r: min(100, int(r["Alpha (100đ)"]) + 5) if r["Ngành"] in leading_sectors else r["Alpha (100đ)"], axis=1)
+________________df_raw["Score_Short"] = df_raw.apply(lambda r: min(100, int(r["Score_Short"]) + 4) if r["Ngành"] in leading_sectors else r["Score_Short"], axis=1)
+________________df_raw["Score_Swing"] = df_raw.apply(lambda r: min(100, int(r["Score_Swing"]) + 4) if r["Ngành"] in leading_sectors else r["Score_Swing"], axis=1)
 ________adv, dec = df_raw[df_raw["Day_Chg"] > 0.1], df_raw[df_raw["Day_Chg"] < -0.1]
 ________n_adv, n_dec = len(adv), len(dec)
 ________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/max(float(dec["Vol_Num"].sum()),1.0)), 2) if n_dec > 0 else 1.0
 ________b1, b2, b3, b4 = st.columns(4)
 ________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
 ________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
-________b3.metric("SEPA / VCP / Nền đáy", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP|ĐÁY')])} / {len(df_raw)} mã", delta_color="off")
+________b3.metric("Ngành Dẫn Dắt Hôm Nay", leading_sectors[0] if leading_sectors else "Phân hóa", f"Top 2: {leading_sectors[1]}" if len(leading_sectors) > 1 else "", delta_color="off")
 ________b4.metric("Tín hiệu Mua & Hồi T+3", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI')])} mã", delta_color="off")
+________if leading_sectors:
+____________with st.expander(f"🌊 BẢNG XẾP HẠNG SỨC MẠNH SÓNG NGÀNH (SECTOR ROTATION) — Dẫn dắt: {', '.join(leading_sectors)}", expanded=True):
+________________st.dataframe(df_sec_rank, use_container_width=True, hide_index=True)
 ________is_macro_danger = (macro_info["risk_level"] == "HIGH_RISK")
 ________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30) or is_macro_danger
 ________if is_market_storm:

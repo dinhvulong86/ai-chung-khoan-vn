@@ -13,9 +13,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.2 - Backtest Engine)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.2)")
-st.markdown("Nâng cấp V9.0.5.2 (Backtest Engine): **Đồng bộ đường vốn với phí/thuế + trượt giá 0.60% + Xử lý Gap-Down cắt lỗ & Tất toán cuối kỳ**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.5 - Paper Trading & Validation)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.5)")
+st.markdown("Nâng cấp V9.0.5.5 (Paper Trading & Validation): **Sổ cái giao dịch mô phỏng chuẩn lô 100 + Phí/Thuế/Trượt giá + Quản lý NAV & Nhật ký tín hiệu bị từ chối**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -1626,6 +1626,21 @@ ________________(df_raw["Khuyến nghị"].str.contains("SĂN NHỊP HỒI"))
 ____________)
 ________)
 ________df_picks_short = _pick_diversified_top(df_raw[cond_short], ["Score_Short", "AI_Prob_T3", "NN_Net_K"], max_per_sector=2, top_n=5)
+________if "rejected_signals" not in st.session_state:
+____________st.session_state.rejected_signals = []
+________now_log_ts = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M')
+________for _, r_chk in df_raw[df_raw["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI")].iterrows():
+____________cp_r = hnx_compass if r_chk["Sàn"] == "HNX" else vn_compass
+____________dec_r = evaluate_master_decision(cp_r, macro_info, is_t3_rebound=("SĂN NHỊP HỒI" in str(r_chk["Khuyến nghị"])), is_buy_signal=True)
+____________if dec_r["action"] == "NO_TRADE":
+________________rec_key = f"{now_log_ts[:10]}_{r_chk['Mã CP']}"
+________________if not any(x.get("key") == rec_key for x in st.session_state.rejected_signals):
+____________________st.session_state.rejected_signals.append({
+________________________"key": rec_key, "Thời gian": now_log_ts, "Mã CP": r_chk["Mã CP"],
+________________________"Giá lúc phát tín hiệu": int(r_chk["Giá hiện tại (đ)"]),
+________________________"Mẫu hình gốc": r_chk["Khuyến nghị"],
+________________________"Lý do Master Engine từ chối": dec_r["reason"]
+____________________})
 ________if not df_picks_short.empty:
 ____________scols = st.columns(len(df_picks_short))
 ____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
@@ -1695,29 +1710,39 @@ ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_2.csv", mime="text/csv")
 with tab3:
-____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
+____st.subheader("📝 Paper Trading & Nhật Ký Thực Chiến (Chuẩn Lô 100 + Phí/Thuế/Trượt Giá + Quản Lý NAV)")
+____nav_paper_init = st.number_input("💼 Vốn gốc Paper Trading (VNĐ):", min_value=10000000, value=100000000, step=10000000, format="%d", key="nav_paper_init")
 ____with st.form("form_them_ma"):
-________fc1, fc2, fc3, fc4, fc5 = st.columns((1.2, 1.3, 1.3, 1.3, 2))
+________fc1, fc2, fc3, fc4, fc5, fc6 = st.columns((1.1, 1.1, 1.2, 1.2, 1.2, 1.8))
 ________ma_luu = fc1.text_input("Mã CP:", placeholder="VD: POW, HAG").upper().strip()
-________g_vao_t = fc2.number_input("Giá vào (0=Tự lấy):", min_value=0, value=0, step=50)
-________c_lo_t = fc3.number_input("Cắt lỗ (0=Tự tính):", min_value=0, value=0, step=50)
-________c_loi_t = fc4.number_input("Chốt lời (0=Tự tính):", min_value=0, value=0, step=50)
-________ghi_chu = fc5.text_input("Ghi chú:", value="Điểm mua chuẩn R:R >= 1.5")
-________sub_luu = fc5.form_submit_button("➕ Thêm lệnh", type="primary")
+________kl_mua = fc2.number_input("Số lượng (lô 100):", min_value=100, value=1000, step=100)
+________g_vao_t = fc3.number_input("Giá vào (0=Tự lấy):", min_value=0, value=0, step=50)
+________c_lo_t = fc4.number_input("Cắt lỗ (0=Tự tính):", min_value=0, value=0, step=50)
+________c_loi_t = fc5.number_input("Chốt lời (0=Tự tính):", min_value=0, value=0, step=50)
+________ghi_chu = fc6.text_input("Ghi chú:", value="Điểm mua chuẩn R:R >= 1.5")
+________sub_luu = fc6.form_submit_button("➕ Khớp lệnh Paper Trade", type="primary")
 ____if sub_luu and ma_luu:
 ________info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict, market_regime=vn_compass["status"])
 ________now_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ________if info_ma or g_vao_t > 0:
 ____________ex_ma = info_ma["Sàn"] if info_ma else "HOSE"
-____________gv = float(g_vao_t) if g_vao_t > 0 else float(info_ma["Giá hiện tại (đ)"])
+____________raw_gv = float(g_vao_t) if g_vao_t > 0 else float(info_ma["Giá hiện tại (đ)"])
+____________# Mo phong truot gia mua 0.15% va lam tron buoc gia chuan san
+____________gv = round_vn_tick(raw_gv * 1.0015, ex_ma) if g_vao_t == 0 else raw_gv
+____________# Kiem tra tran/san va gioi han thanh khoan (toi da 5% GTGD TB20 phien)
+____________max_liq_shares = int(((float(info_ma["GTGD TB20 (Tỷ)"]) * 1e9 * 0.05) / max(gv, 1.0)) // 100) * 100 if info_ma else kl_mua
+____________final_shares = max(100, min(int(kl_mua // 100) * 100, max(max_liq_shares, 100)))
 ____________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv * 0.93, ex_ma))
 ____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv * 1.10, ex_ma))
-____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
+____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Khối lượng": final_shares, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
 ____________save_journal_to_github(st.session_state.nhat_ky_lenh)
-____________st.success(f"Đã lưu lệnh {ma_luu}!")
+____________st.success(f"Đã khớp mô phỏng {final_shares:,} CP {ma_luu} giá {gv:,.0f}đ (đã tính trượt giá 0.15%)!")
 ____________st.rerun()
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
+________if "Khối lượng" not in df_edit.columns:
+____________df_edit["Khối lượng"] = 1000
+________df_edit["Khối lượng"] = pd.to_numeric(df_edit["Khối lượng"], errors="coerce").fillna(1000).astype(int)
 ________edited_df = st.data_editor(
 ____________df_edit,
 ____________num_rows="dynamic",
@@ -1725,13 +1750,13 @@ ____________use_container_width=True,
 ____________key="editor_nk"
 ________)
 ________btn_c1, btn_c2, btn_c3 = st.columns((1.5, 2.2, 1.3))
-________if btn_c1.button("💾 Lưu & Cập nhật bảng Nhật ký", use_container_width=True):
+________if btn_c1.button("💾 Lưu & Cập nhật Sổ cái", use_container_width=True):
 ____________new_records = edited_df.to_dict('records')
 ____________st.session_state.nhat_ky_lenh = new_records
 ____________if save_journal_to_github(new_records):
-________________st.toast("✅ Đã lưu vĩnh viễn Nhật ký lên GitHub!")
+________________st.toast("✅ Đã lưu vĩnh viễn Sổ cái Paper Trading lên GitHub!")
 ____________st.rerun()
-________del_options = [f"Dòng {i+1}: {r.get('Mã CP','')} (Vào {r.get('Ngày vào','')} | Giá {float(r.get('Giá vào (đ)',0)):,.0f}đ)" for i, r in enumerate(st.session_state.nhat_ky_lenh)]
+________del_options = [f"Dòng {i+1}: {r.get('Mã CP','')} ({int(r.get('Khối lượng',1000)):,} CP | Giá {float(r.get('Giá vào (đ)',0)):,.0f}đ)" for i, r in enumerate(st.session_state.nhat_ky_lenh)]
 ________sel_del = btn_c2.selectbox("Chọn dòng cần xóa:", del_options, label_visibility="collapsed")
 ________if btn_c3.button("🗑️ Xóa dòng đã chọn", use_container_width=True):
 ____________del_idx = del_options.index(sel_del)
@@ -1740,18 +1765,54 @@ ____________if save_journal_to_github(st.session_state.nhat_ky_lenh):
 ________________st.toast("🗑️ Đã xóa dòng và cập nhật GitHub!")
 ____________st.rerun()
 ________bang_cd = []
+________cash_used_open = 0.0
+________market_val_open = 0.0
+________realized_pnl_vnd = 0.0
+________closed_wins, closed_total = 0, 0
 ________for it in edited_df.to_dict('records'):
 ____________mc = str(it.get("Mã CP", "")).upper().strip()
 ____________gv = float(it.get("Giá vào (đ)", 0) or 0)
+____________sh_it = int(it.get("Khối lượng", 1000) or 1000)
 ____________if not mc or gv <= 0: continue
 ____________gdt = float(it.get("Giá đóng tay (đ)", 0) or 0)
+____________buy_cost_vnd = gv * sh_it * 1.0015
 ____________if gdt > 0:
-________________gk, kq_nk, nd = gdt, ("✅ CHỐT LÃI" if ((gdt-gv)/gv*100-0.45)>0 else "🔻 CẮT LỖ"), str(it.get("Ngày đóng", ""))
+________________gk, kq_nk, nd = gdt, ("✅ ĐÃ CHỐT LÃI" if ((gdt-gv)/gv*100-0.45)>0 else "🔻 ĐÃ CẮT LỖ"), str(it.get("Ngày đóng", ""))
+________________sell_net_vnd = gk * sh_it * (1.0 - 0.0030)
+________________pnl_vnd = sell_net_vnd - buy_cost_vnd
+________________realized_pnl_vnd += pnl_vnd
+________________closed_total += 1
+________________if pnl_vnd > 0: closed_wins += 1
 ____________else:
 ________________rt_item = iboard_dict.get(mc, {}) if iboard_dict else {}
 ________________gk, kq_nk, nd = check_journal_trade_history(mc, str(it.get("Ngày vào", "")), gv, float(it.get("Cắt lỗ (đ)", 0) or 0), float(it.get("Chốt lời (đ)", 0) or 0), float(rt_item.get("close", 0) or 0), float(rt_item.get("high", 0) or 0), float(rt_item.get("low", 0) or 0))
-____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (%)": f"{((gk-gv)/gv)*100-0.45:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
+________________sell_est_vnd = gk * sh_it * (1.0 - 0.0030)
+________________pnl_vnd = sell_est_vnd - buy_cost_vnd
+________________if "🎉 ĐẠT CHỐT LỜI" in kq_nk or "🛑" in kq_nk:
+____________________realized_pnl_vnd += pnl_vnd
+____________________closed_total += 1
+____________________if pnl_vnd > 0: closed_wins += 1
+________________else:
+____________________cash_used_open += buy_cost_vnd
+____________________market_val_open += sell_est_vnd
+____________pnl_net_pct = (pnl_vnd / max(buy_cost_vnd, 1.0)) * 100.0
+____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "KL (CP)": f"{sh_it:,}", "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (đ)": f"{pnl_vnd:+,.0f} đ", "Lãi/Lỗ (%)": f"{pnl_net_pct:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
+________total_nav_now = nav_paper_init + realized_pnl_vnd + (market_val_open - cash_used_open)
+________cash_avail = nav_paper_init + realized_pnl_vnd - cash_used_open
+________nav_chg_pct = ((total_nav_now - nav_paper_init) / max(nav_paper_init, 1.0)) * 100.0
+________wr_paper = (closed_wins / closed_total * 100.0) if closed_total > 0 else 0.0
+________pm1, pm2, pm3, pm4 = st.columns(4)
+________pm1.metric("Tổng Tài Sản Ròng (NAV)", f"{total_nav_now:,.0f} đ", f"{nav_chg_pct:+.2f}% so với vốn gốc")
+________pm2.metric("Tiền Mặt Khả Dụng", f"{cash_avail:,.0f} đ", f"Đang giải ngân: {(cash_used_open/max(total_nav_now,1))*100:.1f}%", delta_color="off")
+________pm3.metric("Lãi/Lỗ Đã Chốt (Realized)", f"{realized_pnl_vnd:+,.0f} đ", f"Win Rate: {wr_paper:.1f}% ({closed_wins}/{closed_total} lệnh)", delta_color="off")
+________pm4.metric("Lãi/Lỗ Tạm Tính (Open)", f"{(market_val_open - cash_used_open):+,.0f} đ", f"Giá trị CP: {market_val_open:,.0f} đ", delta_color="off")
 ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
+____else:
+________st.info("Sổ cái Paper Trading hiện đang trống (hoặc chưa kết nối được GitHub). Hãy nhập lệnh ở form trên để bắt đầu theo dõi mô phỏng thực chiến.")
+____if st.session_state.get("rejected_signals"):
+________with st.expander(f"🛡️ Nhật ký Tín hiệu bị Master Decision Engine từ chối ({len(st.session_state.rejected_signals)} tín hiệu — Dùng để đánh giá bộ lọc rủi ro)", expanded=False):
+____________df_rej = pd.DataFrame(st.session_state.rejected_signals).drop(columns=["key"], errors="ignore")
+____________st.dataframe(df_rej, use_container_width=True, hide_index=True)
 """
 exec('\n'.join((' ' * (len(l) - len(l.lstrip(chr(95))))) + l.lstrip(chr(95)) for l in raw_code.strip().splitlines()))

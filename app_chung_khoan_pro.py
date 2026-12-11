@@ -8,14 +8,19 @@ from datetime import datetime, timedelta, timezone
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, brier_score_loss, precision_score
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.5 - Paper Trading & Validation)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.5)")
-st.markdown("Nâng cấp V9.0.5.5 (Paper Trading & Validation): **Sổ cái giao dịch mô phỏng chuẩn lô 100 + Phí/Thuế/Trượt giá + Quản lý NAV & Nhật ký tín hiệu bị từ chối**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.6 Pro - Full Audited Architecture)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.6 Pro)")
+st.markdown("Kiến trúc chuẩn V9.0.5.6 Pro: **Data Integrity + Backtest 0.60% + AI Validation (Purge & Calibration) + Master Decision Engine + Paper Trading + Giám sát API**.")
+if "sys_warnings" not in st.session_state:
+____st.session_state.sys_warnings = []
+def log_sys_warning(msg: str):
+____if msg not in st.session_state.sys_warnings:
+________st.session_state.sys_warnings.append(msg)
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -621,13 +626,12 @@ ____df_m['CMF_Safe'] = df_m['CMF_20'].fillna(0.0)
 ____return df_m
 @st.cache_resource(ttl=3600, show_spinner=False)
 def train_global_cross_sectional_ai():
-____# Huan luyen bo nao AI hoc cheo tren 35 co phieu thanh khoan cao nhat 3 san (Tach rieng T+3 va T+10)
+____# Huan luyen AI hoc cheo tren 35 co phieu dau nganh: Chia thoi gian chung + Purge + Calibration + Brier Score
 ____anchor_tickers = ('SSI','VCI','HCM','MBS','SHS','VIX','MBB','TCB','ACB','CTG','BID','STB','VPB','HDB','SHB','HPG','HSG','NKG','VHM','KBC','DIG','PDR','DXG','NLG','BSR','PVD','PVS','POW','FPT','MWG','DGW','DGC','DCM','GMD','HHV')
-____X_tr_3, y_tr_3, X_te_3, y_te_3 = [], [], [], []
-____X_tr_10, y_tr_10, X_te_10, y_te_10 = [], [], [], []
+____rows_3, rows_10 = [], []
 ____def _collect_one(sym: str):
 ________try:
-____________df_s = get_stock_data(sym, days=420)
+____________df_s = get_stock_data(sym, days=450)
 ____________if df_s.empty or len(df_s) < 150:
 ________________return None
 ____________ex = "HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else "HOSE")
@@ -643,61 +647,84 @@ ____________fut_min10 = df_m['low'].rolling(10).min().shift(-10)
 ____________y10 = (((fut_c10 - df_m['close']) / df_m['close'] >= 0.060) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.055)).astype(int)
 ____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c3.notna()
 ____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c10.notna()
-____________X3, Y3 = df_m.loc[m3, AI_FEATURES].values, y3.loc[m3].values
-____________X10, Y10 = df_m.loc[m10, AI_FEATURES].values, y10.loc[m10].values
-____________sp3, sp10 = int(len(X3) * 0.8), int(len(X10) * 0.8)
-____________return (X3[:sp3], Y3[:sp3], X3[sp3:], Y3[sp3:], X10[:sp10], Y10[:sp10], X10[sp10:], Y10[sp10:])
+____________d3 = df_m.loc[m3, ['time'] + AI_FEATURES].copy()
+____________d3['y'] = y3.loc[m3].values
+____________d10 = df_m.loc[m10, ['time'] + AI_FEATURES].copy()
+____________d10['y'] = y10.loc[m10].values
+____________return (d3, d10)
 ________except Exception:
 ____________return None
 ____with ThreadPoolExecutor(max_workers=10) as ex:
 ________for res in ex.map(_collect_one, anchor_tickers):
 ____________if res is not None:
-________________xtr3, ytr3, xte3, yte3, xtr10, ytr10, xte10, yte10 = res
-________________if len(xtr3) > 0:
-____________________X_tr_3.append(xtr3); y_tr_3.append(ytr3)
-____________________X_te_3.append(xte3); y_te_3.append(yte3)
-________________if len(xtr10) > 0:
-____________________X_tr_10.append(xtr10); y_tr_10.append(ytr10)
-____________________X_te_10.append(xte10); y_te_10.append(yte10)
-____if not X_tr_3 or not X_tr_10:
+________________rows_3.append(res[0])
+________________rows_10.append(res[1])
+____if not rows_3 or not rows_10:
 ________return None
-____X3_tr, Y3_tr = np.vstack(X_tr_3), np.concatenate(y_tr_3)
-____X3_te, Y3_te = np.vstack(X_te_3), np.concatenate(y_te_3)
-____X10_tr, Y10_tr = np.vstack(X_tr_10), np.concatenate(y_tr_10)
-____X10_te, Y10_te = np.vstack(X_te_10), np.concatenate(y_te_10)
-____sc3 = StandardScaler().fit(X3_tr)
-____hgb3 = HistGradientBoostingClassifier(max_iter=120, max_depth=5, learning_rate=0.04, l2_regularization=2.0, class_weight="balanced", random_state=42).fit(sc3.transform(X3_tr), Y3_tr)
-____lr3 = LogisticRegression(C=0.4, max_iter=300, class_weight="balanced", random_state=42).fit(sc3.transform(X3_tr), Y3_tr)
-____p3_te = 0.7 * hgb3.predict_proba(sc3.transform(X3_te))[:, 1] + 0.3 * lr3.predict_proba(sc3.transform(X3_te))[:, 1]
-____acc3 = accuracy_score(Y3_te, (p3_te >= 0.5).astype(int))
-____sc10 = StandardScaler().fit(X10_tr)
-____hgb10 = HistGradientBoostingClassifier(max_iter=120, max_depth=5, learning_rate=0.04, l2_regularization=2.0, class_weight="balanced", random_state=42).fit(sc10.transform(X10_tr), Y10_tr)
-____lr10 = LogisticRegression(C=0.4, max_iter=300, class_weight="balanced", random_state=42).fit(sc10.transform(X10_tr), Y10_tr)
-____p10_te = 0.7 * hgb10.predict_proba(sc10.transform(X10_te))[:, 1] + 0.3 * lr10.predict_proba(sc10.transform(X10_te))[:, 1]
-____acc10 = accuracy_score(Y10_te, (p10_te >= 0.5).astype(int))
-____return {"sc3": sc3, "hgb3": hgb3, "lr3": lr3, "acc3": acc3, "sc10": sc10, "hgb10": hgb10, "lr10": lr10, "acc10": acc10, "n_samples": len(Y3_tr) + len(Y3_te)}
+____df_all_3 = pd.concat(rows_3, ignore_index=True).sort_values('time').reset_index(drop=True)
+____df_all_10 = pd.concat(rows_10, ignore_index=True).sort_values('time').reset_index(drop=True)
+____def _fit_validated_horizon(df_h: pd.DataFrame, purge_days: int):
+________uniq_dates = sorted(df_h['time'].unique())
+________if len(uniq_dates) < 60:
+____________return None
+________split_d_idx = int(len(uniq_dates) * 0.75)
+________train_end_date = uniq_dates[max(split_d_idx - purge_days, 10)]
+________test_start_date = uniq_dates[min(split_d_idx, len(uniq_dates) - 5)]
+________tr_df = df_h[df_h['time'] <= train_end_date]
+________te_df = df_h[df_h['time'] >= test_start_date]
+________if len(tr_df) < 300 or len(te_df) < 100 or tr_df['y'].nunique() < 2 or te_df['y'].nunique() < 2:
+____________return None
+________X_tr, y_tr = tr_df[AI_FEATURES].values, tr_df['y'].values
+________X_te, y_te = te_df[AI_FEATURES].values, te_df['y'].values
+________sc = StandardScaler().fit(X_tr)
+________X_tr_s, X_te_s = sc.transform(X_tr), sc.transform(X_te)
+________hgb = HistGradientBoostingClassifier(max_iter=120, max_depth=4, learning_rate=0.04, l2_regularization=2.5, random_state=42).fit(X_tr_s, y_tr)
+________lr = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(X_tr_s, y_tr)
+________raw_te = 0.7 * hgb.predict_proba(X_te_s)[:, 1] + 0.3 * lr.predict_proba(X_te_s)[:, 1]
+________cal_mid = len(raw_te) // 2
+________cal_lr = LogisticRegression(C=1.0).fit(raw_te[:cal_mid].reshape(-1, 1), y_te[:cal_mid])
+________oos_probs = cal_lr.predict_proba(raw_te[cal_mid:].reshape(-1, 1))[:, 1]
+________y_oos = y_te[cal_mid:]
+________brier = float(brier_score_loss(y_oos, oos_probs))
+________preds_hi = (oos_probs >= 0.50).astype(int)
+________prec = float(precision_score(y_oos, preds_hi, zero_division=0)) if preds_hi.sum() > 0 else float(y_oos.mean())
+________if brier <= 0.245 and prec >= 0.45:
+____________status = "ACTIVE"
+________elif brier <= 0.27:
+____________status = "WARNING"
+________else:
+____________status = "DISABLED"
+________return {"sc": sc, "hgb": hgb, "lr": lr, "cal": cal_lr, "brier": round(brier, 4), "prec": round(prec * 100, 1), "status": status, "n_oos": len(y_oos)}
+____m3_bundle = _fit_validated_horizon(df_all_3, purge_days=4)
+____m10_bundle = _fit_validated_horizon(df_all_10, purge_days=11)
+____if m3_bundle is None or m10_bundle is None:
+________return None
+____return {"m3": m3_bundle, "m10": m10_bundle, "n_samples": len(df_all_3)}
 def predict_global_ai_probs(df_clean: pd.DataFrame, exchange: str = "HOSE") -> dict:
 ____bundle = train_global_cross_sectional_ai()
 ____if bundle is None:
-________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "lbl3": "➖ AI N/A", "lbl10": "➖ AI N/A"}
+________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "status3": "DISABLED", "status10": "DISABLED", "brier3": 0.25, "prec3": 0.0, "lbl3": "➖ AI DISABLED", "lbl10": "➖ AI DISABLED"}
 ____try:
 ________df_m = _prepare_ai_feature_df(df_clean, exchange=exchange)
 ________X_lat = df_m[AI_FEATURES].iloc[[-1]].values
 ________if np.isnan(X_lat).any():
-____________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "lbl3": "➖ AI N/A", "lbl10": "➖ AI N/A"}
-________X3_s = bundle["sc3"].transform(X_lat)
-________p3 = float(0.7 * bundle["hgb3"].predict_proba(X3_s)[0, 1] + 0.3 * bundle["lr3"].predict_proba(X3_s)[0, 1]) * 100.0
-________p3 = round(float(np.clip(p3, 8.0, 92.0)), 1)
-________X10_s = bundle["sc10"].transform(X_lat)
-________p10 = float(0.7 * bundle["hgb10"].predict_proba(X10_s)[0, 1] + 0.3 * bundle["lr10"].predict_proba(X10_s)[0, 1]) * 100.0
-________p10 = round(float(np.clip(p10, 8.0, 92.0)), 1)
-________ok3 = bundle["acc3"] >= 0.52
-________ok10 = bundle["acc10"] >= 0.52
-________lbl3 = f"🔥 {p3:.0f}% T+3" if p3 >= 65.0 else (f"🟢 {p3:.0f}% T+3" if p3 >= 55.0 else f"⚪ {p3:.0f}% T+3")
-________lbl10 = f"🔥 {p10:.0f}% T+10" if p10 >= 65.0 else (f"🟢 {p10:.0f}% T+10" if p10 >= 55.0 else f"⚪ {p10:.0f}% T+10")
-________return {"p3": p3, "p10": p10, "ok3": ok3, "ok10": ok10, "lbl3": lbl3, "lbl10": lbl10}
+____________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "status3": "DISABLED", "status10": "DISABLED", "brier3": 0.25, "prec3": 0.0, "lbl3": "➖ AI N/A", "lbl10": "➖ AI N/A"}
+________m3, m10 = bundle["m3"], bundle["m10"]
+________X3_s = m3["sc"].transform(X_lat)
+________raw3 = np.array([[0.7 * m3["hgb"].predict_proba(X3_s)[0, 1] + 0.3 * m3["lr"].predict_proba(X3_s)[0, 1]]])
+________p3 = round(float(np.clip(m3["cal"].predict_proba(raw3)[0, 1] * 100.0, 8.0, 92.0)), 1)
+________X10_s = m10["sc"].transform(X_lat)
+________raw10 = np.array([[0.7 * m10["hgb"].predict_proba(X10_s)[0, 1] + 0.3 * m10["lr"].predict_proba(X10_s)[0, 1]]])
+________p10 = round(float(np.clip(m10["cal"].predict_proba(raw10)[0, 1] * 100.0, 8.0, 92.0)), 1)
+________ok3 = (m3["status"] != "DISABLED")
+________ok10 = (m10["status"] != "DISABLED")
+________st3_tag = "" if m3["status"] == "ACTIVE" else f" [{m3['status']}]"
+________st10_tag = "" if m10["status"] == "ACTIVE" else f" [{m10['status']}]"
+________lbl3 = (f"🔥 {p3:.0f}% T+3" if p3 >= 65.0 else (f"🟢 {p3:.0f}% T+3" if p3 >= 55.0 else f"⚪ {p3:.0f}% T+3")) + st3_tag
+________lbl10 = (f"🔥 {p10:.0f}% T+10" if p10 >= 65.0 else (f"🟢 {p10:.0f}% T+10" if p10 >= 55.0 else f"⚪ {p10:.0f}% T+10")) + st10_tag
+________return {"p3": p3, "p10": p10, "ok3": ok3, "ok10": ok10, "status3": m3["status"], "status10": m10["status"], "brier3": m3["brier"], "prec3": m3["prec"], "lbl3": lbl3, "lbl10": lbl10}
 ____except Exception:
-________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "lbl3": "➖ AI N/A", "lbl10": "➖ AI N/A"}
+________return {"p3": 50.0, "p10": 50.0, "ok3": False, "ok10": False, "status3": "DISABLED", "status10": "DISABLED", "brier3": 0.25, "prec3": 0.0, "lbl3": "➖ AI N/A", "lbl10": "➖ AI N/A"}
 def add_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
 ____df = df.copy()
 ____df['MA20'] = df['close'].rolling(window=20).mean()
@@ -1287,6 +1314,34 @@ ________avg_hold_days = round(float(np.mean(hold_days_list)), 1)
 ____else:
 ________win_rate, profit_factor, avg_hold_days = 0.0, 0.0, 0.0
 ____return {"total_trades": len(trades), "win_rate": win_rate, "net_profit": net_profit, "profit_factor": profit_factor, "max_dd": max_dd, "avg_hold_days": avg_hold_days, "sharpe": sharpe_ratio, "sortino": sortino_ratio, "recovery": recovery_factor, "alpha": jensen_alpha}
+def evaluate_master_decision(vn_regime: dict, macro_info: dict, news_info: dict = None, is_t3_rebound: bool = False, is_buy_signal: bool = False, ai_status: str = "ACTIVE") -> dict:
+____# Bo nao ra quyet dinh trung tam duy nhat cho ca Tab 1 va Tab 2 (NO TRADE co quyen phu quyet toi cao)
+____m_risk = macro_info.get("risk_level", "NORMAL")
+____v_stat = vn_regime.get("status", "NEUTRAL")
+____v_scale = float(vn_regime.get("scale", 0.0))
+____n_stat = news_info.get("status", "NEUTRAL") if news_info else "NEUTRAL"
+____if m_risk == "DATA_UNAVAILABLE":
+________return {"action": "NO_TRADE", "scale": 0.0, "reason": "Thiếu dữ liệu vĩ mô quan trọng (DATA_UNAVAILABLE)"}
+____if n_stat == "BAD":
+________return {"action": "NO_TRADE", "scale": 0.0, "reason": "Doanh nghiệp dính tin tức bất lợi trong 5 ngày qua"}
+____if m_risk == "HIGH_RISK" and v_stat != "BULL":
+________return {"action": "NO_TRADE", "scale": 0.0, "reason": macro_info.get("summary", "Rủi ro vĩ mô 3 tầng cao")}
+____if v_stat == "CRASH":
+________return {"action": "NO_TRADE", "scale": 0.0, "reason": "Bão thị trường (Chỉ số giảm sâu >= 1.5%)"}
+____if v_scale <= 0.0:
+________if is_t3_rebound and m_risk == "NORMAL" and ai_status != "DISABLED":
+____________return {"action": "REDUCED", "scale": 0.25, "reason": "Thị trường yếu — Chỉ mở 25% vốn cho kèo bắt đáy T+3 chuẩn"}
+________return {"action": "NO_TRADE", "scale": 0.0, "reason": "Chỉ số chung nằm dưới MA20 & SuperTrend Đỏ (Khóa mua mới)"}
+____final_scale = v_scale
+____reasons = []
+____if m_risk == "CAUTION":
+________final_scale = min(final_scale, 0.5)
+________reasons.append("Vĩ mô thận trọng (Giới hạn tối đa 50% NAV)")
+____if ai_status == "DISABLED" and is_buy_signal:
+________final_scale = min(final_scale, 0.25)
+________reasons.append("Mô hình AI đang DISABLED (Giảm tỷ trọng thăm dò)")
+____act = "TRADE" if final_scale >= 1.0 else "REDUCED"
+____return {"action": act, "scale": final_scale, "reason": " | ".join(reasons) if reasons else "Điều kiện thị trường & vĩ mô cho phép giải ngân"}
 def analyze_one_stock(symbol: str, days_history: int, epochs: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
 ____df = get_stock_data(symbol, days=days_history)
 ____if df.empty or len(df) < 120:
@@ -1311,16 +1366,10 @@ ____sig = evaluate_stock_signals(df_clean, ai_pct_change=ai_pseudo_pct, ai_is_re
 ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_val=beta_val)
 ____news_info = get_stock_news_sentiment(symbol)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
-____is_emergency_rebound = sig.get("is_t3_rebound", False) and (vn_regime["status"] in ["BEAR", "CRASH"])
-____if (vn_regime["scale"] <= 0 and not is_emergency_rebound) or (news_info["status"] == "BAD") or (macro_info["risk_level"] in ["HIGH_RISK", "DATA_UNAVAILABLE"] and vn_regime["status"] != "BULL"):
-________effective_nav = 0.0
-________recommended_shares = 0
-____else:
-________applied_scale = 0.25 if (vn_regime["scale"] <= 0 and is_emergency_rebound) else vn_regime["scale"]
-________if macro_info["risk_level"] == "CAUTION":
-____________applied_scale = min(applied_scale, 0.5)
-________effective_nav = nav_von * applied_scale
-________recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100)
+____is_buy_sig = any(k in sig["trang_thai"] for k in ["BÙNG NỔ", "MUA ĐẸP", "SĂN NHỊP HỒI"])
+____m_dec = evaluate_master_decision(vn_regime, macro_info, news_info=news_info, is_t3_rebound=sig.get("is_t3_rebound", False), is_buy_signal=is_buy_sig, ai_status=ai_res.get("status3", "ACTIVE"))
+____effective_nav = nav_von * m_dec["scale"]
+____recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100) if effective_nav > 0 else 0
 ____st.divider()
 ____m1, m2, m3, m4, m5, m6 = st.columns(6)
 ____m1.metric(f"Giá hiện tại ({exchange})", f"{current_price:,.0f} đ", f"Vol: {float(df_clean['Vol_Ratio'].iloc[-1]):.0f}% | TB: {sig['avg_val_20_bil']} tỷ")
@@ -1330,8 +1379,9 @@ ____m3.metric(f"ST ({'🟢 XANH' if sig['st_dir']==1 else '🔴 ĐỎ'}) & ADX",
 ____nn_src_lbl = f"NN ({rt_info.get('source','RT')}): {rt_info['nn_net']/1000:+,.0f}k" if rt_info else "Chưa có DL RT"
 ____m4.metric("Tỷ lệ R:R & Khối ngoại", f"{sig['rr_ratio']} : 1", nn_src_lbl, delta_color="off")
 ____m5.metric(f"Cơ bản & Beta ({capm.get('idx_sym','VNINDEX')})", f"ROE: {fund_info['roe']}% | P/E: {fund_info['pe']}", f"Beta: {beta_val} | RS20: {capm['rs_20d']:+.1f}%", delta_color="off")
-____m6.metric("AI Xác suất thắng T+3", f"{ai_prob_t3:.1f}%", ai_lbl, delta_color="off")
-____st.subheader(f"🤖 Kết Luận Đồng Nhất: {sig['trang_thai']}")
+____m6.metric(f"AI ({ai_res.get('status3','ACTIVE')} | Brier {ai_res.get('brier3',0.25)})", f"Ước lượng: {ai_prob_t3:.1f}%", f"{ai_lbl} | Prec: {ai_res.get('prec3',0.0)}%", delta_color="off")
+____final_headline = f"⛔ NO TRADE (KHÓA MUA) — Mẫu hình gốc: {sig['trang_thai']}" if (is_buy_sig and m_dec["action"] == "NO_TRADE") else sig['trang_thai']
+____st.subheader(f"🤖 Kết Luận Đồng Nhất: {final_headline}")
 ____st.caption(f"Chi tiết phân tích: {sig['ly_do']}")
 ____if news_info["status"] == "BAD":
 ________st.error(f"🚨 CẢNH BÁO TIN XẤU DOANH NGHIỆP ({symbol}): Phát hiện tin tức bất lợi trong 5 ngày qua — Tự động khóa điểm mua mới!")
@@ -1647,8 +1697,8 @@ ____________for idx, (_, pr) in enumerate(df_picks_short.iterrows()):
 ________________pc, psl, ptp = float(pr["Giá hiện tại (đ)"]), float(pr["Cắt lỗ (đ)"]), float(pr["Chốt lời (đ)"])
 ________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
 ________________is_reb_pick = "SĂN NHỊP HỒI" in str(pr["Khuyến nghị"])
-________________eff_scale = cp_ex["scale"] if cp_ex["scale"] > 0 else (0.25 if is_reb_pick else 0.0)
-________________eff_v = nav_tab2 * eff_scale
+________________dec_s = evaluate_master_decision(cp_ex, macro_info, is_t3_rebound=is_reb_pick, is_buy_signal=True)
+________________eff_v = nav_tab2 * dec_s["scale"]
 ________________sh = min((int((eff_v * 0.02)/max(pc - psl, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100) if eff_v > 0 else 0
 ________________with scols[idx]:
 ____________________tp_pct = ((ptp - pc) / pc) * 100
@@ -1679,7 +1729,8 @@ ____________wcols = st.columns(len(df_picks_swing))
 ____________for idx, (_, pr) in enumerate(df_picks_swing.iterrows()):
 ________________pc, psl_w, ptp_w = float(pr["Giá hiện tại (đ)"]), float(pr["SL_Swing"]), float(pr["TP_Swing"])
 ________________cp_ex = hnx_compass if pr["Sàn"] == "HNX" else vn_compass
-________________eff_v = nav_tab2 * cp_ex["scale"]
+________________dec_w = evaluate_master_decision(cp_ex, macro_info, is_t3_rebound=False, is_buy_signal=True)
+________________eff_v = nav_tab2 * dec_w["scale"]
 ________________sh_w = min((int((eff_v * 0.02)/max(pc - psl_w, 10.0)) // 100) * 100, (int(eff_v/pc) // 100) * 100) if eff_v > 0 else 0
 ________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ bản ổn"
 ________________with wcols[idx]:
@@ -1708,7 +1759,7 @@ ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_2.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_905_6_pro.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Paper Trading & Nhật Ký Thực Chiến (Chuẩn Lô 100 + Phí/Thuế/Trượt Giá + Quản Lý NAV)")
 ____nav_paper_init = st.number_input("💼 Vốn gốc Paper Trading (VNĐ):", min_value=10000000, value=100000000, step=10000000, format="%d", key="nav_paper_init")

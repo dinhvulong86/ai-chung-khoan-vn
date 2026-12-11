@@ -422,8 +422,23 @@ ____except Exception:
 ________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
 @st.cache_data(ttl=900, show_spinner=False)
 def get_global_macro_regime() -> dict:
-____macro = {"dxy": 0.0, "dxy_chg": 0.0, "sp500_chg": 0.0, "oil": 0.0, "oil_chg": 0.0, "gold": 0.0, "gold_chg": 0.0, "risk_level": "NORMAL", "geo_alerts": [], "summary": "Vĩ mô ổn định"}
-____tickers = {"dxy": "DX-Y.NYB", "sp500": "^GSPC", "oil": "BZ=F", "gold": "GC=F"}
+____macro = {
+________"dxy": 0.0, "dxy_chg": 0.0,
+________"sp500_chg": 0.0,
+________"nikkei_chg": 0.0, "hsi_chg": 0.0,
+________"usdvnd": 0.0, "usdvnd_chg": 0.0,
+________"oil": 0.0, "oil_chg": 0.0,
+________"gold": 0.0, "gold_chg": 0.0,
+________"risk_level": "NORMAL",
+________"geo_alerts": [], "vn_alerts": [],
+________"summary": "Vĩ mô 3 tầng ổn định"
+____}
+____tickers = {
+________"dxy": "DX-Y.NYB", "sp500": "^GSPC",
+________"nikkei": "^N225", "hsi": "^HSI",
+________"usdvnd": "VND=X",
+________"oil": "BZ=F", "gold": "GC=F"
+____}
 ____for k, tk in tickers.items():
 ________try:
 ____________df_m = yf.download(tk, period="5d", progress=False)
@@ -433,18 +448,20 @@ ____________________df_m.columns = df_m.columns.get_level_values(0)
 ________________c_now = float(df_m["Close"].iloc[-1])
 ________________c_prev = float(df_m["Close"].iloc[-2])
 ________________chg = ((c_now - c_prev) / max(c_prev, 1e-6)) * 100.0
-________________if k != "sp500":
+________________if k in ("dxy", "oil", "gold"):
 ____________________macro[k] = round(c_now, 2)
+________________elif k == "usdvnd":
+____________________macro[k] = round(c_now, 0)
 ________________macro[f"{k}_chg"] = round(chg, 2)
 ________except Exception:
 ____________pass
-____geo_keywords_neg = ("chiến tranh", "xung đột", "tên lửa", "trừng phạt", "thuế quan", "suy thoái", "fed tăng lãi suất", "tỷ giá nóng", "vỡ nợ", "khủng hoảng", "bán tháo", "thiên tai", "bão lớn")
+____geo_keywords_neg = ("chiến tranh", "xung đột", "tên lửa", "trừng phạt", "thuế quan", "suy thoái", "fed tăng lãi suất", "vỡ nợ", "khủng hoảng", "bán tháo", "thiên tai", "bão lớn")
 ____try:
-________rss_url = "https://news." + "https://google.com"
-________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
-________if res.status_code == 200:
-____________root = ET.fromstring(res.text)
-____________for item in root.findall(".//item")[:15]:
+________rss_world = "https://news." + "https://google.com"
+________res_w = requests.get(rss_world, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+________if res_w.status_code == 200:
+____________root_w = ET.fromstring(res_w.text)
+____________for item in root_w.findall(".//item")[:15]:
 ________________title = (item.findtext("title") or "").strip()
 ________________t_low = title.lower()
 ________________if any(kw in t_low for kw in geo_keywords_neg):
@@ -455,29 +472,52 @@ ________________if len(macro["geo_alerts"]) >= 3:
 ____________________break
 ____except Exception:
 ________pass
+____vn_keywords_watch = ("ngân hàng nhà nước", "nhnn", "lãi suất", "tỷ giá", "tín phiếu", "omo", "tín dụng", "trái phiếu", "đầu tư công", "chứng khoán", "ủy ban chứng khoán", "nâng hạng", "bán ròng", "giải chấp")
+____try:
+________rss_vn = "https://news." + "https://google.com"
+________res_v = requests.get(rss_vn, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+________if res_v.status_code == 200:
+____________root_v = ET.fromstring(res_v.text)
+____________for item in root_v.findall(".//item")[:18]:
+________________title = (item.findtext("title") or "").strip()
+________________t_low = title.lower()
+________________if any(kw in t_low for kw in vn_keywords_watch):
+____________________clean_t = title.split(" - ")[0]
+____________________if clean_t not in macro["vn_alerts"]:
+________________________macro["vn_alerts"].append(clean_t)
+________________if len(macro["vn_alerts"]) >= 3:
+____________________break
+____except Exception:
+________pass
 ____risk_pts = 0
 ____reasons = []
 ____if macro["dxy"] >= 106.0 or macro["dxy_chg"] >= 0.75:
 ________risk_pts += 2
 ________reasons.append(f"DXY tăng nóng ({macro['dxy']} | {macro['dxy_chg']:+.2f}%)")
+____if macro["usdvnd_chg"] >= 0.35:
+________risk_pts += 2
+________reasons.append(f"Tỷ giá USD/VND căng ({macro['usdvnd']:,.0f}đ | {macro['usdvnd_chg']:+.2f}%)")
 ____if macro["sp500_chg"] <= -1.8:
 ________risk_pts += 2
 ________reasons.append(f"S&P 500 lao dốc ({macro['sp500_chg']:+.2f}%)")
+____if macro["nikkei_chg"] <= -2.0 or macro["hsi_chg"] <= -2.0:
+________risk_pts += 2
+________reasons.append(f"Châu Á giảm sâu (Nikkei {macro['nikkei_chg']:+.1f}% | HSI {macro['hsi_chg']:+.1f}%)")
 ____if abs(macro["oil_chg"]) >= 4.5:
 ________risk_pts += 1
 ________reasons.append(f"Dầu Brent biến động mạnh ({macro['oil_chg']:+.2f}%)")
 ____if len(macro["geo_alerts"]) >= 2:
 ________risk_pts += 2
-________reasons.append(f"Cảnh báo tin địa chính trị/vĩ mô ({len(macro['geo_alerts'])} tin nóng)")
+________reasons.append(f"Tin địa chính trị nóng ({len(macro['geo_alerts'])} tin)")
 ____if risk_pts >= 3:
 ________macro["risk_level"] = "HIGH_RISK"
-________macro["summary"] = "🚨 RỦI RO VĨ MÔ CAO: " + " | ".join(reasons)
+________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons)
 ____elif risk_pts >= 1:
 ________macro["risk_level"] = "CAUTION"
 ________macro["summary"] = "⚠️ VĨ MÔ THẬN TRỌNG: " + " | ".join(reasons)
 ____else:
 ________macro["risk_level"] = "NORMAL"
-________macro["summary"] = "🟢 VĨ MÔ & ĐỊA CHÍNH TRỊ ỔN ĐỊNH: Không có cú sốc tỷ giá hay tin chiến sự tiêu cực."
+________macro["summary"] = "🟢 VĨ MÔ 3 TẦNG (MỸ – CHÂU Á – VN) ỔN ĐỊNH: Tỷ giá & tâm lý khu vực tích cực."
 ____return macro
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_stock_news_sentiment(symbol: str) -> dict:
@@ -1354,14 +1394,18 @@ ____if hnx_compass["status"] == "BULL": st.success(f"{hnx_compass['label']} — 
 ____elif hnx_compass["status"] in ["BEAR", "CRASH"]: st.error(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 ____else: st.warning(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 macro_info = get_global_macro_regime()
-with st.expander(f"🌍 RADAR VĨ MÔ THẾ GIỚI & TIN ĐỊA CHÍNH TRỊ — {macro_info['summary']}", expanded=(macro_info["risk_level"] == "HIGH_RISK")):
-____mc1, mc2, mc3, mc4 = st.columns(4)
-____mc1.metric("Chỉ số USD (DXY)", f"{macro_info['dxy']}", f"{macro_info['dxy_chg']:+.2f}%", delta_color="inverse")
-____mc2.metric("Chứng khoán Mỹ (S&P 500)", "Phiên gần nhất", f"{macro_info['sp500_chg']:+.2f}%")
-____mc3.metric("Dầu thô Brent (USD/thùng)", f"{macro_info['oil']}", f"{macro_info['oil_chg']:+.2f}%", delta_color="off")
-____mc4.metric("Vàng Thế Giới (USD/oz)", f"{macro_info['gold']:,.1f}", f"{macro_info['gold_chg']:+.2f}%", delta_color="off")
+with st.expander(f"🌍 RADAR VĨ MÔ 3 TẦNG (MỸ – CHÂU Á – VIỆT NAM) — {macro_info['summary']}", expanded=(macro_info["risk_level"] == "HIGH_RISK")):
+____mc1, mc2, mc3, mc4, mc5, mc6 = st.columns(6)
+____mc1.metric("USD Index (DXY)", f"{macro_info['dxy']}", f"{macro_info['dxy_chg']:+.2f}%", delta_color="inverse")
+____mc2.metric("Tỷ giá USD/VND", f"{macro_info['usdvnd']:,.0f} đ", f"{macro_info['usdvnd_chg']:+.2f}%", delta_color="inverse")
+____mc3.metric("Mỹ (S&P 500)", "Phiên gần nhất", f"{macro_info['sp500_chg']:+.2f}%")
+____mc4.metric("Châu Á (Nikkei / HSI)", f"NK {macro_info['nikkei_chg']:+.2f}%", f"HSI {macro_info['hsi_chg']:+.2f}%")
+____mc5.metric("Dầu Brent (USD)", f"{macro_info['oil']}", f"{macro_info['oil_chg']:+.2f}%", delta_color="off")
+____mc6.metric("Vàng TG (USD/oz)", f"{macro_info['gold']:,.1f}", f"{macro_info['gold_chg']:+.2f}%", delta_color="off")
 ____if macro_info["geo_alerts"]:
-________st.warning("⚠️ **Tin nóng Vĩ mô / Địa chính trị 48h qua:** " + " • ".join(macro_info["geo_alerts"]))
+________st.error("🌐 **Tin nóng Thế giới & Địa chính trị:** " + " • ".join(macro_info["geo_alerts"]))
+____if macro_info["vn_alerts"]:
+________st.info("🇻🇳 **Tin Tài chính & Chính sách Việt Nam:** " + " • ".join(macro_info["vn_alerts"]))
 tab1, tab2, tab3 = st.tabs(["📊 Phân Tích Định Lượng & SEPA (Tab 1)", "🏆 Chốt Kèo Top Picks & Quét Thị Trường (Tab 2)", "📝 Nhật Ký Thực Chiến (Tab 3)"])
 with tab1:
 ____c1, c2, c3, c4, c5, c6 = st.columns((1.2, 1.1, 1.1, 1.3, 1.0, 1.3))

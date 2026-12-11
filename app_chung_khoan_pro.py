@@ -1396,7 +1396,7 @@ ____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_c
 ____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
 ____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
 ____if effective_nav == 0:
-________st.error("🚨 MASTER GATE (V9.0.1): Thị trường đang ở trạng thái rủi ro cao (scale = 0%) — Hệ thống tự động khóa giải ngân mới để bảo toàn vốn!")
+________st.error("🚨 MASTER GATE: Thị trường đang ở trạng thái rủi ro cao (scale = 0%) — Hệ thống tự động khóa giải ngân mới để bảo toàn vốn!")
 ____st.markdown("#### 📊 AI Kiểm Chứng & Backtest Chiến Lược 150P (Phí/Thuế thực tế 0.45% & Cắt lỗ đóng cửa):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
 ____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}%", delta_color="off")

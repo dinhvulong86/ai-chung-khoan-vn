@@ -13,9 +13,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.1 - Data Integrity)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.1)")
-st.markdown("Nâng cấp V9.0.5.1 (Data Integrity): **Chuẩn hóa dữ liệu lịch sử & chỉ số HNX + Trạng thái DATA_UNAVAILABLE chống fail-open + Khớp nến Intraday chuẩn**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.2 - Backtest Engine)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.2)")
+st.markdown("Nâng cấp V9.0.5.2 (Backtest Engine): **Đồng bộ đường vốn với phí/thuế + trượt giá 0.60% + Xử lý Gap-Down cắt lỗ & Tất toán cuối kỳ**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -1182,63 +1182,89 @@ ____in_pos = False
 ____trade_mode = "TREND"
 ____entry_p, sl_p, tp_p, atr_entry, days_held = 0.0, 0.0, 0.0, 0.0, 0
 ____trades, hold_days_list, equity_curve, daily_strat_rets = [], [], [1.0], []
-____FEE_TAX_ROUNDTRIP = 0.0045
+____SIDE_COST = 0.0030
 ____for i in range(1, len(df_bt)):
 ________row = df_bt.iloc[i]
 ________prev = df_bt.iloc[i-1]
 ________curr_eq = equity_curve[-1]
+________o_p, h_p, l_p, c_p = float(row['open']), float(row['high']), float(row['low']), float(row['close'])
+________prev_c = float(prev['close'])
 ________if not in_pos:
-____________dist_ma20 = ((float(prev['close']) - float(prev['MA20'])) / float(prev['MA20'])) * 100
+____________dist_ma20 = ((prev_c - float(prev['MA20'])) / max(float(prev['MA20']), 1.0)) * 100
 ____________cloud_top_prev = max(float(prev['Senkou_A']), float(prev['Senkou_B']))
 ____________cmf_ok = float(prev['CMF_20']) > 0.05 if pd.notna(prev['CMF_20']) else True
 ____________ad_ok = float(prev['AD_Line']) > float(prev['AD_MA20'])
-____________cond_trend = (prev['MACD'] > prev['Signal_Line']) and (prev['ST_Dir'] == 1) and (prev['ADX'] >= 22.0) and (prev['Plus_DI'] > prev['Minus_DI']) and (float(prev['close']) > float(prev['MA50'])) and (float(prev['close']) > cloud_top_prev)
+____________cond_trend = (prev['MACD'] > prev['Signal_Line']) and (prev['ST_Dir'] == 1) and (prev['ADX'] >= 22.0) and (prev['Plus_DI'] > prev['Minus_DI']) and (prev_c > float(prev['MA50'])) and (prev_c > cloud_top_prev)
 ____________prev_z = float(prev['Z_Score']) if pd.notna(prev['Z_Score']) else 0.0
 ____________prev_rsi = float(prev['RSI']) if pd.notna(prev['RSI']) else 50.0
 ____________prev_cpos = float(prev['Close_Pos']) if pd.notna(prev['Close_Pos']) else 0.5
-____________cond_rebound = ((prev_z <= -1.3) or (prev_rsi <= 35.0)) and (prev['Vol_Ratio'] >= 115.0) and (prev_cpos >= 0.65) and (float(prev['close']) >= float(prev['open']))
+____________cond_rebound = ((prev_z <= -1.3) or (prev_rsi <= 35.0)) and (prev['Vol_Ratio'] >= 115.0) and (prev_cpos >= 0.65) and (prev_c >= float(prev['open']))
+____________entered = False
 ____________if cond_trend and cmf_ok and ad_ok and (-1.5 <= dist_ma20 <= 5.0) and (prev['Vol_Ratio'] >= 110):
-________________in_pos, trade_mode, days_held = True, "TREND", 0
-________________entry_p = float(row['open'])
+________________in_pos, trade_mode, days_held, entered = True, "TREND", 0, True
+________________entry_p = o_p * (1.0 + SIDE_COST)
 ________________atr_entry = float(prev['ATR'])
-________________sl_p = entry_p - 2.0 * atr_entry
-________________tp_p = entry_p + 3.5 * atr_entry
+________________sl_p = o_p - 2.0 * atr_entry
+________________tp_p = o_p + 3.5 * atr_entry
 ____________elif cond_rebound:
-________________in_pos, trade_mode, days_held = True, "REBOUND", 0
-________________entry_p = float(row['open'])
+________________in_pos, trade_mode, days_held, entered = True, "REBOUND", 0, True
+________________entry_p = o_p * (1.0 + SIDE_COST)
 ________________atr_entry = float(prev['ATR'])
-________________sl_p = min(float(prev['low']) * 0.99, entry_p * 0.955)
-________________tp_p = min(float(prev['MA20']) * 0.995, entry_p * 1.07)
-____________equity_curve.append(curr_eq)
-____________daily_strat_rets.append(0.0)
+________________sl_p = min(float(prev['low']) * 0.99, o_p * 0.955)
+________________tp_p = min(float(prev['MA20']) * 0.995, o_p * 1.07)
+____________if entered and entry_p > 0:
+________________day_ret = (c_p - entry_p) / entry_p
+________________equity_curve.append(curr_eq * (1.0 + day_ret))
+________________daily_strat_rets.append(day_ret)
+____________else:
+________________equity_curve.append(curr_eq)
+________________daily_strat_rets.append(0.0)
 ________else:
 ____________days_held += 1
-____________daily_ret = (float(row['close']) - float(prev['close'])) / float(prev['close'])
-____________equity_curve.append(curr_eq * (1 + daily_ret))
-____________daily_strat_rets.append(daily_ret)
 ____________if trade_mode == "TREND":
-________________if float(row['high']) >= entry_p + 2.2 * atr_entry:
-____________________sl_p = max(sl_p, float(row['high']) - 1.5 * atr_entry)
-________________elif float(row['high']) >= entry_p + 1.5 * atr_entry:
+________________if h_p >= entry_p + 2.2 * atr_entry:
+____________________sl_p = max(sl_p, h_p - 1.5 * atr_entry)
+________________elif h_p >= entry_p + 1.5 * atr_entry:
 ____________________sl_p = max(sl_p, entry_p * 1.005)
+____________exited = False
+____________exit_raw_p = c_p
 ____________if days_held >= 2:
-________________if float(row['close']) <= sl_p or float(row['low']) <= sl_p * 0.985:
-____________________exit_p = min(sl_p, float(row['close']))
-____________________trades.append(((exit_p - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
-____________________hold_days_list.append(days_held)
-____________________in_pos = False
-________________elif float(row['high']) >= tp_p:
-____________________trades.append(((tp_p - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
-____________________hold_days_list.append(days_held)
-____________________in_pos = False
+________________if o_p <= sl_p:
+____________________exit_raw_p = o_p
+____________________exited = True
+________________elif l_p <= sl_p:
+____________________exit_raw_p = sl_p
+____________________exited = True
+________________elif o_p >= tp_p:
+____________________exit_raw_p = o_p
+____________________exited = True
+________________elif h_p >= tp_p:
+____________________exit_raw_p = tp_p
+____________________exited = True
 ________________elif trade_mode == "REBOUND" and days_held >= 5:
-____________________trades.append(((float(row['close']) - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
-____________________hold_days_list.append(days_held)
-____________________in_pos = False
-________________elif trade_mode == "TREND" and ((row['ST_Dir'] == -1) or ((row['MACD'] < row['Signal_Line']) and (row['close'] < row['MA20']))):
-____________________trades.append(((float(row['close']) - entry_p) / entry_p) - FEE_TAX_ROUNDTRIP)
-____________________hold_days_list.append(days_held)
-____________________in_pos = False
+____________________exit_raw_p = c_p
+____________________exited = True
+________________elif trade_mode == "TREND" and ((row['ST_Dir'] == -1) or ((row['MACD'] < row['Signal_Line']) and (c_p < float(row['MA20'])))):
+____________________exit_raw_p = c_p
+____________________exited = True
+____________if exited:
+________________net_exit_p = exit_raw_p * (1.0 - SIDE_COST)
+________________day_ret = (net_exit_p - prev_c) / max(prev_c, 1.0)
+________________equity_curve.append(curr_eq * (1.0 + day_ret))
+________________daily_strat_rets.append(day_ret)
+________________trades.append((net_exit_p - entry_p) / entry_p)
+________________hold_days_list.append(days_held)
+________________in_pos = False
+____________else:
+________________day_ret = (c_p - prev_c) / max(prev_c, 1.0)
+________________equity_curve.append(curr_eq * (1.0 + day_ret))
+________________daily_strat_rets.append(day_ret)
+____if in_pos and len(df_bt) > 0:
+________last_c = float(df_bt.iloc[-1]['close'])
+________mtm_exit_p = last_c * (1.0 - SIDE_COST)
+________trades.append((mtm_exit_p - entry_p) / entry_p)
+________hold_days_list.append(max(days_held, 1))
+________equity_curve[-1] = equity_curve[-1] * (1.0 - SIDE_COST)
 ____eq_series = pd.Series(equity_curve)
 ____max_dd = float(((eq_series - eq_series.cummax()) / eq_series.cummax()).min()) * 100
 ____net_profit = (equity_curve[-1] - 1.0) * 100
@@ -1661,7 +1687,7 @@ ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_1.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_2.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
 ____with st.form("form_them_ma"):

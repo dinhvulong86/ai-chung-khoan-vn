@@ -1526,16 +1526,20 @@ ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))
 ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placeholder="VD: BSR, KBC, TCB").upper().strip()
-____che_do_loc = cf3.selectbox("Bộ lọc trạng thái:", (
-________"📋 TẤT CẢ (Xếp hạng Alpha Score)",
-________"🟢 Chỉ hiện MUA ĐẸP & Bùng nổ Vol",
-________"⚡ Chỉ hiện SĂN NHỊP HỒI T+3 (Bắt đáy)",
-________"⚓ Chỉ hiện TẠO NỀN ĐÁY (Mua gom giá rẻ)",
-________"🕵️ Chỉ hiện ĐỘI LÁI GOM HÀNG / RŨ BỎ SPRING",
-________"🌍 Chỉ hiện KHỐI NGOẠI MUA RÒNG",
-________"⭐ Chỉ hiện đạt chuẩn SEPA / VCP",
-________"🔴 Chỉ hiện Cảnh báo BÁN / Bẫy giá"
-____))
+____che_do_loc = cf3.multiselect(
+________"Bộ lọc trạng thái (Tích chọn nhiều điều kiện):",
+________[
+____________"🟢 MUA ĐẸP & Bùng nổ Vol",
+____________"⚡ SĂN NHỊP HỒI T+3 (Bắt đáy)",
+____________"⚓ TẠO NỀN ĐÁY (Mua gom giá rẻ)",
+____________"🕵️ ĐỘI LÁI GOM HÀNG / RŨ BỎ SPRING",
+____________"🌍 KHỐI NGOẠI MUA RÒNG",
+____________"⭐ Đạt chuẩn SEPA / VCP",
+____________"🔴 Cảnh báo BÁN / Bẫy giá"
+________],
+________default=[],
+________placeholder="Mặc định: Hiện TẤT CẢ (Bấm để tích chọn...)"
+____)
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
 ____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=100.0, value=10.0, step=5.0)
 ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
@@ -1677,13 +1681,15 @@ ____________st.info("Chưa có cổ phiếu đạt chuẩn cấu trúc SEPA Stag
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
-________if "MUA ĐẸP" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
-________elif "SĂN NHỊP HỒI" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("SĂN NHỊP HỒI")]
-________elif "TẠO NỀN ĐÁY" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("TẠO NỀN ĐÁY")]
-________elif "ĐỘI LÁI" in che_do_loc: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
-________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
-________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
-________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
+________if che_do_loc:
+____________for dk in che_do_loc:
+________________if "MUA ĐẸP" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
+________________elif "SĂN NHỊP HỒI" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("SĂN NHỊP HỒI")]
+________________elif "TẠO NỀN ĐÁY" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("TẠO NỀN ĐÁY")]
+________________elif "ĐỘI LÁI" in dk: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
+________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] > 0]
+________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
+________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')

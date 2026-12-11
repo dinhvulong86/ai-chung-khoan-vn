@@ -12,9 +12,10 @@ from sklearn.metrics import accuracy_score
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.1 - Hybrid Intelligence Foundation)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.1)")
-st.markdown("Nâng cấp V9.0.1: **Nền tảng Hybrid Intelligence + Vá lỗi quản trị vốn khi thị trường sập + Chuẩn hóa cắt lỗ theo sàn + Tối ưu tốc độ Nhật ký**.")
+import xml.etree.ElementTree as ET
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.2 - Macro & News Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.2)")
+st.markdown("Nâng cấp V9.0.2: **Macro Engine (DXY, S&P 500, Dầu Brent, Vàng) + News & Geopolitical Risk Intelligence + Bộ lọc tin xấu từng mã**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -419,6 +420,97 @@ ________m_20 = (merged['close_m'].iloc[-1] / merged['close_m'].iloc[-21] - 1) * 
 ________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1), "idx_sym": idx_sym}
 ____except Exception:
 ________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
+@st.cache_data(ttl=900, show_spinner=False)
+def get_global_macro_regime() -> dict:
+____macro = {"dxy": 0.0, "dxy_chg": 0.0, "sp500_chg": 0.0, "oil": 0.0, "oil_chg": 0.0, "gold": 0.0, "gold_chg": 0.0, "risk_level": "NORMAL", "geo_alerts": [], "summary": "Vĩ mô ổn định"}
+____tickers = {"dxy": "DX-Y.NYB", "sp500": "^GSPC", "oil": "BZ=F", "gold": "GC=F"}
+____for k, tk in tickers.items():
+________try:
+____________df_m = yf.download(tk, period="5d", progress=False)
+____________if df_m is not None and len(df_m) >= 2:
+________________if isinstance(df_m.columns, pd.MultiIndex):
+____________________df_m.columns = df_m.columns.get_level_values(0)
+________________c_now = float(df_m["Close"].iloc[-1])
+________________c_prev = float(df_m["Close"].iloc[-2])
+________________chg = ((c_now - c_prev) / max(c_prev, 1e-6)) * 100.0
+________________if k != "sp500":
+____________________macro[k] = round(c_now, 2)
+________________macro[f"{k}_chg"] = round(chg, 2)
+________except Exception:
+____________pass
+____geo_keywords_neg = ("chiến tranh", "xung đột", "tên lửa", "trừng phạt", "thuế quan", "suy thoái", "fed tăng lãi suất", "tỷ giá nóng", "vỡ nợ", "khủng hoảng", "bán tháo", "thiên tai", "bão lớn")
+____try:
+________rss_url = "https://news." + "https://google.com"
+________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+________if res.status_code == 200:
+____________root = ET.fromstring(res.text)
+____________for item in root.findall(".//item")[:15]:
+________________title = (item.findtext("title") or "").strip()
+________________t_low = title.lower()
+________________if any(kw in t_low for kw in geo_keywords_neg):
+____________________clean_t = title.split(" - ")[0]
+____________________if clean_t not in macro["geo_alerts"]:
+________________________macro["geo_alerts"].append(clean_t)
+________________if len(macro["geo_alerts"]) >= 3:
+____________________break
+____except Exception:
+________pass
+____risk_pts = 0
+____reasons = []
+____if macro["dxy"] >= 106.0 or macro["dxy_chg"] >= 0.75:
+________risk_pts += 2
+________reasons.append(f"DXY tăng nóng ({macro['dxy']} | {macro['dxy_chg']:+.2f}%)")
+____if macro["sp500_chg"] <= -1.8:
+________risk_pts += 2
+________reasons.append(f"S&P 500 lao dốc ({macro['sp500_chg']:+.2f}%)")
+____if abs(macro["oil_chg"]) >= 4.5:
+________risk_pts += 1
+________reasons.append(f"Dầu Brent biến động mạnh ({macro['oil_chg']:+.2f}%)")
+____if len(macro["geo_alerts"]) >= 2:
+________risk_pts += 2
+________reasons.append(f"Cảnh báo tin địa chính trị/vĩ mô ({len(macro['geo_alerts'])} tin nóng)")
+____if risk_pts >= 3:
+________macro["risk_level"] = "HIGH_RISK"
+________macro["summary"] = "🚨 RỦI RO VĨ MÔ CAO: " + " | ".join(reasons)
+____elif risk_pts >= 1:
+________macro["risk_level"] = "CAUTION"
+________macro["summary"] = "⚠️ VĨ MÔ THẬN TRỌNG: " + " | ".join(reasons)
+____else:
+________macro["risk_level"] = "NORMAL"
+________macro["summary"] = "🟢 VĨ MÔ & ĐỊA CHÍNH TRỊ ỔN ĐỊNH: Không có cú sốc tỷ giá hay tin chiến sự tiêu cực."
+____return macro
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_stock_news_sentiment(symbol: str) -> dict:
+____sym = symbol.upper().strip()
+____neg_kw = ("khởi tố", "bắt tạm giam", "đình chỉ", "hủy niêm yết", "cảnh báo", "kiểm soát", "lỗ ròng", "thua lỗ", "vi phạm", "phạt", "bán chui", "giải chấp", "call margin", "thanh tra", "vỡ nợ", "phá sản")
+____pos_kw = ("lãi kỷ lục", "tăng trưởng mạnh", "chia cổ tức", "trúng thầu", "ký hợp đồng", "mua lại cổ phiếu", "nâng hạng", "vượt kế hoạch", "lợi nhuận tăng", "mua ròng")
+____headlines = []
+____score = 0
+____try:
+________rss_url = "https://news." + f"https://google.com+{sym}+when:5d&hl=vi&gl=VN&ceid=VN:vi"
+________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
+________if res.status_code == 200:
+____________root = ET.fromstring(res.text)
+____________for item in root.findall(".//item")[:8]:
+________________title = (item.findtext("title") or "").strip()
+________________if sym not in title.upper():
+____________________continue
+________________clean_t = title.split(" - ")[0]
+________________t_low = clean_t.lower()
+________________if any(k in t_low for k in neg_kw):
+____________________score -= 2
+____________________headlines.append(f"🔴 {clean_t}")
+________________elif any(k in t_low for k in pos_kw):
+____________________score += 1
+____________________headlines.append(f"🟢 {clean_t}")
+________________else:
+____________________headlines.append(f"⚪ {clean_t}")
+________________if len(headlines) >= 4:
+____________________break
+____except Exception:
+________pass
+____status = "BAD" if score <= -2 else ("GOOD" if score >= 2 else "NEUTRAL")
+____return {"status": status, "score": score, "headlines": headlines}
 def get_vnindex_regime(exchange: str = "HOSE") -> dict:
 ____idx_sym = "HNXINDEX" if exchange.upper() == "HNX" else "VNINDEX"
 ____idx_name = "HNX-INDEX" if idx_sym == "HNXINDEX" else "VN-INDEX"
@@ -1081,13 +1173,16 @@ ____ai_prob_t3, ai_is_reliable, ai_lbl = predict_t3_win_probability(df_clean, ex
 ____ai_pseudo_pct = 1.5 if (ai_is_reliable and ai_prob_t3 >= 65.0) else (0.6 if (ai_is_reliable and ai_prob_t3 >= 55.0) else 0.0)
 ____sig = evaluate_stock_signals(df_clean, ai_pct_change=ai_pseudo_pct, ai_is_reliable=ai_is_reliable, fund_info=fund_info, rt_info=rt_info, beta_val=beta_val, market_regime=vn_regime["status"], ai_prob_t3=ai_prob_t3, rs_20d=capm["rs_20d"])
 ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_val=beta_val)
+____news_info = get_stock_news_sentiment(symbol)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
 ____is_emergency_rebound = sig.get("is_t3_rebound", False) and (vn_regime["status"] in ["BEAR", "CRASH"])
-____if vn_regime["scale"] <= 0 and not is_emergency_rebound:
+____if (vn_regime["scale"] <= 0 and not is_emergency_rebound) or (news_info["status"] == "BAD") or (macro_info["risk_level"] == "HIGH_RISK" and vn_regime["status"] != "BULL"):
 ________effective_nav = 0.0
 ________recommended_shares = 0
 ____else:
 ________applied_scale = 0.25 if (vn_regime["scale"] <= 0 and is_emergency_rebound) else vn_regime["scale"]
+________if macro_info["risk_level"] == "CAUTION":
+____________applied_scale = min(applied_scale, 0.5)
 ________effective_nav = nav_von * applied_scale
 ________recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100)
 ____st.divider()
@@ -1102,6 +1197,12 @@ ____m5.metric(f"Cơ bản & Beta ({capm.get('idx_sym','VNINDEX')})", f"ROE: {fun
 ____m6.metric("AI Xác suất thắng T+3", f"{ai_prob_t3:.1f}%", ai_lbl, delta_color="off")
 ____st.subheader(f"🤖 Kết Luận Đồng Nhất: {sig['trang_thai']}")
 ____st.caption(f"Chi tiết phân tích: {sig['ly_do']}")
+____if news_info["status"] == "BAD":
+________st.error(f"🚨 CẢNH BÁO TIN XẤU DOANH NGHIỆP ({symbol}): Phát hiện tin tức bất lợi trong 5 ngày qua — Tự động khóa điểm mua mới!")
+____if news_info["headlines"]:
+________with st.expander(f"📰 Tin tức mới nhất liên quan đến {symbol} ({len(news_info['headlines'])} tin)", expanded=(news_info["status"] == "BAD")):
+____________for hl in news_info["headlines"]:
+________________st.write(hl)
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
 ____p1, p2, p3, p4 = st.columns(4)
 ____p1.info(f"Vùng mua hợp lý:\n\n**{sig['ma20']:,.0f} đ – {round_vn_tick(sig['ma20']*1.035, exchange):,.0f} đ**")
@@ -1252,6 +1353,15 @@ with col_cp2:
 ____if hnx_compass["status"] == "BULL": st.success(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 ____elif hnx_compass["status"] in ["BEAR", "CRASH"]: st.error(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 ____else: st.warning(f"{hnx_compass['label']} — {hnx_compass['desc']}")
+macro_info = get_global_macro_regime()
+with st.expander(f"🌍 RADAR VĨ MÔ THẾ GIỚI & TIN ĐỊA CHÍNH TRỊ — {macro_info['summary']}", expanded=(macro_info["risk_level"] == "HIGH_RISK")):
+____mc1, mc2, mc3, mc4 = st.columns(4)
+____mc1.metric("Chỉ số USD (DXY)", f"{macro_info['dxy']}", f"{macro_info['dxy_chg']:+.2f}%", delta_color="inverse")
+____mc2.metric("Chứng khoán Mỹ (S&P 500)", "Phiên gần nhất", f"{macro_info['sp500_chg']:+.2f}%")
+____mc3.metric("Dầu thô Brent (USD/thùng)", f"{macro_info['oil']}", f"{macro_info['oil_chg']:+.2f}%", delta_color="off")
+____mc4.metric("Vàng Thế Giới (USD/oz)", f"{macro_info['gold']:,.1f}", f"{macro_info['gold_chg']:+.2f}%", delta_color="off")
+____if macro_info["geo_alerts"]:
+________st.warning("⚠️ **Tin nóng Vĩ mô / Địa chính trị 48h qua:** " + " • ".join(macro_info["geo_alerts"]))
 tab1, tab2, tab3 = st.tabs(["📊 Phân Tích Định Lượng & SEPA (Tab 1)", "🏆 Chốt Kèo Top Picks & Quét Thị Trường (Tab 2)", "📝 Nhật Ký Thực Chiến (Tab 3)"])
 with tab1:
 ____c1, c2, c3, c4, c5, c6 = st.columns((1.2, 1.1, 1.1, 1.3, 1.0, 1.3))
@@ -1308,18 +1418,22 @@ ________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giả
 ________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
 ________b3.metric("SEPA / VCP / Nền đáy", f"{len(df_raw[df_raw['SEPA / VCP'].str.contains('SEPA|VCP|ĐÁY')])} / {len(df_raw)} mã", delta_color="off")
 ________b4.metric("Tín hiệu Mua & Hồi T+3", f"{len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI')])} mã", delta_color="off")
-________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30)
+________is_macro_danger = (macro_info["risk_level"] == "HIGH_RISK")
+________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30) or is_macro_danger
 ________if is_market_storm:
-____________storm_reason = "Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20"
-____________st.error(f"🚨 CẢNH BÁO THỊ TRƯỜNG RỦI RO ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Tự động hạ quy mô vốn xuống 25% NAV, chỉ ưu tiên kèo bắt đáy hồi kỹ thuật T+3 có Khối ngoại & AI xác nhận.")
-________elif vn_compass["status"] == "REBOUND":
-____________st.warning(f"🟠 NHỊP HỒI KỸ THUẬT ({n_adv} Tăng / {n_dec} Giảm): Tự động hạ quy mô đi vốn gợi ý xuống 25% NAV để thăm dò an toàn các mã dẫn dắt.")
+____________storm_reason = macro_info["summary"] if is_macro_danger else ("Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20")
+____________st.error(f"🚨 MASTER GATE KÍCH HOẠT ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Tự động khóa mua mới thông thường (0đ), chỉ mở tối đa 25% NAV nếu xuất hiện kèo bắt đáy hồi kỹ thuật T+3 chuẩn!")
+________elif vn_compass["status"] == "REBOUND" or macro_info["risk_level"] == "CAUTION":
+____________st.warning(f"🟠 THẬN TRỌNG ({n_adv} Tăng / {n_dec} Giảm): Hạ quy mô đi vốn tối đa 25%–50% NAV để phòng thủ trước biến động thị trường/vĩ mô.")
 ________def _pick_diversified_top(df_cand: pd.DataFrame, sort_cols: list, max_per_sector: int = 2, top_n: int = 5) -> pd.DataFrame:
 ____________df_s = df_cand.sort_values(by=sort_cols, ascending=[False]*len(sort_cols))
 ____________picked, sec_cnt = [], {}
 ____________for _, r in df_s.iterrows():
 ________________sec = str(r.get("Ngành", "Khác"))
 ________________if sec != "Khác" and sec_cnt.get(sec, 0) >= max_per_sector:
+____________________continue
+________________n_chk = get_stock_news_sentiment(str(r.get("Mã CP", "")))
+________________if n_chk["status"] == "BAD":
 ____________________continue
 ________________picked.append(r)
 ________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1

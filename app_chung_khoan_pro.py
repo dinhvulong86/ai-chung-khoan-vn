@@ -13,9 +13,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.4 - Global Cross-Sectional AI)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.4 Pro)")
-st.markdown("Nâng cấp V9.0.4: **Global Cross-Sectional AI (Học Chéo Toàn Thị Trường tách riêng T+3 & T+10 + Walk-Forward) + Radar Vĩ Mô 3 Tầng + Sóng Ngành**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5 - Precision Execution)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5 Pro)")
+st.markdown("Nâng cấp V9.0.5: **Global Cross-Sectional AI (T+3 & T+10) + Siết Ngưỡng AI Thực Chiến + Chặn Bắt Đáy Khi Khối Ngoại Xả Ròng Lớn + Radar Vĩ Mô 3 Tầng**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -1055,13 +1055,15 @@ ____sell_score = (1 if last['MACD'] < last['Signal_Line'] else 0) + (1 if curr_p
 ____# 0. BO LOC BAT DAY HOI KY THUAT T+3 (MEAN REVERSION KHI THI TRUONG XAU)
 ____has_reversal_candle = any(k in vsa_pattern for k in ["Nhấn chìm Tăng", "Nến Búa", "VSA SOS"]) or ("RŨ BỎ SPRING" in radar_label)
 ____is_oversold = (z_score <= -1.10) or (rsi_val <= 38.0) or (ai_is_reliable and ai_prob_t3 >= 68.0 and curr_p < ma20_val)
+____is_heavy_nn_sell = (nn_pct_vol <= -15.0) or (nn_net <= -500000.0)
 ____is_t3_rebound = (
 ________is_oversold and
 ________has_reversal_candle and
 ________(vol_ratio >= 115.0) and
 ________(nn_pct_vol >= 2.5 or (ai_is_reliable and ai_prob_t3 >= 60.0)) and
 ________is_liquid and
-________(not is_vsa_bearish)
+________(not is_vsa_bearish) and
+________(not is_heavy_nn_sell)
 ____)
 ____if is_t3_rebound:
 ________reb_tp = round_vn_tick(min(ma20_val * 0.995, curr_p * 1.075), exchange)
@@ -1584,6 +1586,7 @@ ________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠ
 ________cond_short = (
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Short"] >= 68) &
+____________(df_raw["AI_Prob_T3"] >= 50.0) &
 ____________(
 ________________(df_raw["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP") & (df_raw["Giá hiện tại (đ)"] <= df_raw["Max_Buy_Short"])) |
 ________________(df_raw["Khuyến nghị"].str.contains("SĂN NHỊP HỒI"))
@@ -1619,6 +1622,7 @@ ________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 
 ________cond_swing = (
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Swing"] >= 65) &
+____________(df_raw["AI_Prob_T10"] >= 40.0) &
 ____________(~df_raw["Khuyến nghị"].str.contains("BẪY GIÁ|CẢNH BÁO BÁN|PHÂN KỲ ÂM|QUA ĐIỂM MUA|ĐỨNG NGOÀI"))
 ________)
 ________df_picks_swing = _pick_diversified_top(df_raw[cond_swing], ["Score_Swing", "AI_Prob_T10", "NN_Net_K"], max_per_sector=2, top_n=5)
@@ -1651,10 +1655,10 @@ ________elif "ĐỘI LÁI" in che_do_loc: df_res = df_res[df_res["Radar Đội L
 ________elif "KHỐI NGOẠI" in che_do_loc: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________elif "SEPA" in che_do_loc: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v901.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_pro.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
 ____with st.form("form_them_ma"):

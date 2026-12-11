@@ -13,9 +13,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5 - Precision Execution)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5 Pro)")
-st.markdown("Nâng cấp V9.0.5: **Global Cross-Sectional AI (T+3 & T+10) + Siết Ngưỡng AI Thực Chiến + Chặn Bắt Đáy Khi Khối Ngoại Xả Ròng Lớn + Radar Vĩ Mô 3 Tầng**.")
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.1 - Data Integrity)", layout="wide")
+st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.1)")
+st.markdown("Nâng cấp V9.0.5.1 (Data Integrity): **Chuẩn hóa dữ liệu lịch sử & chỉ số HNX + Trạng thái DATA_UNAVAILABLE chống fail-open + Khớp nến Intraday chuẩn**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.session_state.pop("scan_kq", None)
@@ -23,9 +23,7 @@ ____st.rerun()
 import base64, io
 JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"
 JOURNAL_GH_FILE = "nhat_ky_giao_dich.csv"
-
 def load_journal_from_github() -> list:
-____default_rows = [{"Ngày vào": "2026-11-30", "Mã CP": "POW", "Giá vào (đ)": 13254, "Cắt lỗ (đ)": 12750, "Chốt lời (đ)": 14200, "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": "Khớp giá 13.254"}]
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________if token:
@@ -41,8 +39,7 @@ ____________________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
 ____________________return df_j.to_dict("records")
 ____except Exception:
 ________pass
-____return default_rows
-
+____return []
 def save_journal_to_github(records: list) -> bool:
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
@@ -199,6 +196,7 @@ ____start_ts = int((now_vn - timedelta(days=days)).timestamp())
 ____sym = symbol.upper().strip()
 ____df = pd.DataFrame()
 ____# Hỗ trợ ánh xạ mã chỉ số chuẩn xác cho cả VNINDEX và HNXINDEX
+____orig_sym = sym
 ____is_index = sym in ["VNINDEX", "HNXINDEX", "HNX", "VN30", "HNX30"]
 ____if sym == "HNXINDEX": sym = "HNX"
 ____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
@@ -281,7 +279,7 @@ ____________pass
 ____if df.empty:
 ________try:
 ____________start_date = (now_vn - timedelta(days=days)).strftime('%Y-%m-%d')
-____________ticker_vn = "^VNINDEX" if sym == "VNINDEX" else ("^HNX" if sym == "HNXINDEX" else (sym if sym.endswith(".VN") else f"{sym}.VN"))
+____________ticker_vn = "^VNINDEX" if orig_sym == "VNINDEX" else ("^HNX" if orig_sym in ["HNXINDEX", "HNX"] else (orig_sym if orig_sym.endswith(".VN") else f"{orig_sym}.VN"))
 ____________df_yf = yf.download(ticker_vn, start=start_date, end=today_str, progress=False, auto_adjust=True)
 ____________if df_yf is not None and not df_yf.empty:
 ________________if isinstance(df_yf.columns, pd.MultiIndex):
@@ -295,16 +293,9 @@ ____________________df_yf[col] = pd.to_numeric(df_yf[col], errors='coerce')
 ________________df = df_yf.dropna().sort_values('time').reset_index(drop=True)
 ________except Exception:
 ____________pass
-____# Chống sập chỉ báo nếu nguồn cuối vẫn dính nến chia cổ tức: nội suy mượt các phiên lệch > 16.5%
-____if not df.empty and not is_index and len(df) >= 5:
-________pct_jump = df['close'].pct_change().abs()
-________bad_idx = df.index[pct_jump > 0.165].tolist()
-________for idx in bad_idx:
-____________if idx > 0:
-________________ratio_adj = float(df.loc[idx - 1, 'close']) / max(float(df.loc[idx, 'open']), 1.0)
-________________if ratio_adj > 1.15 or ratio_adj < 0.85:
-____________________for c_col in ['open', 'high', 'low', 'close']:
-________________________df.loc[:idx - 1, c_col] = df.loc[:idx - 1, c_col] / ratio_adj
+____if not df.empty:
+________df = df.drop_duplicates(subset=['time'], keep='last').sort_values('time').reset_index(drop=True)
+________df = df[(df['close'] > 0) & (df['high'] >= df['low'])].reset_index(drop=True)
 ____return df
 def get_intraday_vol_multiplier() -> float:
 ____#Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)
@@ -335,11 +326,18 @@ ____rt = iboard_data[symbol]
 ____df = df_hist.copy()
 ____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
 ____gia_tt = float(rt["close"])
-____cao_tt = max(float(rt["high"]), gia_tt)
-____thap_tt = min(float(rt["low"]), gia_tt) if float(rt["low"]) > 0 else gia_tt
-____vol_tt = float(rt["volume"])
+____if gia_tt <= 0:
+________return df_hist, None
 ____tc_tt = float(rt["tc"]) if float(rt["tc"]) > 0 else float(df['close'].iloc[-1])
+____open_tt = float(rt.get("open", 0) or 0)
+____if open_tt <= 0:
+________open_tt = float(df['open'].iloc[-1]) if str(df['time'].iloc[-1]) == today_str else tc_tt
+____cao_tt = max(float(rt["high"]), gia_tt, open_tt)
+____thap_raw = float(rt["low"]) if float(rt["low"]) > 0 else gia_tt
+____thap_tt = min(thap_raw, gia_tt, open_tt)
+____vol_tt = float(rt["volume"])
 ____if str(df['time'].iloc[-1]) == today_str:
+________df.loc[df.index[-1], 'open'] = open_tt
 ________df.loc[df.index[-1], 'close'] = gia_tt
 ________df.loc[df.index[-1], 'high'] = max(float(df['high'].iloc[-1]), cao_tt)
 ________df.loc[df.index[-1], 'low'] = min(float(df['low'].iloc[-1]), thap_tt)
@@ -347,9 +345,9 @@ ________if vol_tt > 0:
 ____________df.loc[df.index[-1], 'volume'] = max(float(df['volume'].iloc[-1]), vol_tt)
 ____else:
 ________new_row = pd.DataFrame([{
-____________'time': today_str, 'open': tc_tt, 'high': cao_tt,
+____________'time': today_str, 'open': open_tt, 'high': cao_tt,
 ____________'low': thap_tt, 'close': gia_tt,
-____________'volume': vol_tt if vol_tt > 0 else float(df['volume'].iloc[-1])
+____________'volume': vol_tt if vol_tt > 0 else 0.0
 ________}])
 ________df = pd.concat([df, new_row], ignore_index=True)
 ____return df, rt
@@ -489,6 +487,11 @@ ________________if len(macro["vn_alerts"]) >= 3:
 ____________________break
 ____except Exception:
 ________pass
+____valid_cnt = sum(1 for k in ("dxy", "usdvnd", "oil", "gold") if macro[k] > 0)
+____if valid_cnt < 2:
+________macro["risk_level"] = "DATA_UNAVAILABLE"
+________macro["summary"] = "⚠️ THIẾU DỮ LIỆU VĨ MÔ (DATA_UNAVAILABLE): Không đủ nguồn kiểm chứng tỷ giá & thị trường quốc tế — Tạm khóa giải ngân mới!"
+________return macro
 ____risk_pts = 0
 ____reasons = []
 ____if macro["dxy"] >= 106.0 or macro["dxy_chg"] >= 0.75:
@@ -1283,7 +1286,7 @@ ____bt = run_strategy_backtest(df_clean, mkt_ret_150=vn_regime["mkt_ret"], beta_
 ____news_info = get_stock_news_sentiment(symbol)
 ____gia_cat_lo, gia_chot_loi = sig["cat_lo"], sig["chot_loi"]
 ____is_emergency_rebound = sig.get("is_t3_rebound", False) and (vn_regime["status"] in ["BEAR", "CRASH"])
-____if (vn_regime["scale"] <= 0 and not is_emergency_rebound) or (news_info["status"] == "BAD") or (macro_info["risk_level"] == "HIGH_RISK" and vn_regime["status"] != "BULL"):
+____if (vn_regime["scale"] <= 0 and not is_emergency_rebound) or (news_info["status"] == "BAD") or (macro_info["risk_level"] in ["HIGH_RISK", "DATA_UNAVAILABLE"] and vn_regime["status"] != "BULL"):
 ________effective_nav = 0.0
 ________recommended_shares = 0
 ____else:
@@ -1559,7 +1562,7 @@ ________b4.metric("Tín hiệu Mua & Hồi T+3", f"{len(df_raw[df_raw['Khuyến 
 ________if leading_sectors:
 ____________with st.expander(f"🌊 BẢNG XẾP HẠNG SỨC MẠNH SÓNG NGÀNH (SECTOR ROTATION) — Dẫn dắt: {', '.join(leading_sectors)}", expanded=True):
 ________________st.dataframe(df_sec_rank, use_container_width=True, hide_index=True)
-________is_macro_danger = (macro_info["risk_level"] == "HIGH_RISK")
+________is_macro_danger = (macro_info["risk_level"] in ["HIGH_RISK", "DATA_UNAVAILABLE"])
 ________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30) or is_macro_danger
 ________if is_market_storm:
 ____________storm_reason = macro_info["summary"] if is_macro_danger else ("Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20")
@@ -1658,7 +1661,7 @@ ________elif "BÁN" in che_do_loc: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_pro.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v905_1.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Nhật Ký Thực Chiến (Cho phép Nhập, Chỉnh Sửa & Xóa Trực Tiếp)")
 ____with st.form("form_them_ma"):

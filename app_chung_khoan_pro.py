@@ -1420,17 +1420,17 @@ ____days_held = len(df_sub) - 1
 ____pnl_pct = ((curr_c - gia_vao) / gia_vao) * 100 - 0.45
 ____max_pnl_pct = ((max_since_entry - gia_vao) / gia_vao) * 100
 ____if days_held < 2:
-________status_lbl = f"🔒 CHỜ HÀNG VỀ (T+{days_held})"
+________status_lbl = f"🔒 CHỜ HÀNG VỀ (T+{days_held} — CHƯA BÁN ĐƯỢC)"
 ____elif curr_c <= cat_lo * 1.015:
-________status_lbl = "⚠️ SÁT MỐC CẮT LỖ (HÀNG ĐÃ VỀ)"
+________status_lbl = f"🚨 CHUẨN BỊ BÁN CẮT LỖ (Sát đáy {cat_lo:,.0f}đ)"
 ____elif max_pnl_pct >= 6.0 and curr_c < max_since_entry * 0.965:
-________status_lbl = f"🔔 CHỐT CHẶN LÃI (Đỉnh +{max_pnl_pct:.1f}% -> Kéo SL bảo vệ lãi)"
+________status_lbl = f"🔔 BÁN CHỐT CHẶN LÃI (Tụt từ đỉnh +{max_pnl_pct:.1f}%)"
 ____elif pnl_pct >= 4.0:
-________status_lbl = f"🛡️ DỜI CẮT LỖ VỀ HÒA VỐN ({gia_vao:,.0f}đ) — Đang lãi +{pnl_pct:.1f}%"
+________status_lbl = f"💰 BÁN CHỐT LỜI ĐẠT MỤC TIÊU (+{pnl_pct:.1f}% | Hoặc giữ nếu đặt lệnh bán hòa vốn {gia_vao:,.0f}đ)"
 ____elif days_held >= 3 and pnl_pct >= 2.5:
-________status_lbl = f"💰 ĐẾN HẠN T+{days_held} (CÓ LÃI — CHỦ ĐỘNG CHỐT)"
+________status_lbl = f"💰 BÁN CHỐT LỜI T+{days_held} (Đã có lãi +{pnl_pct:.1f}%)"
 ____else:
-________status_lbl = f"⏳ ĐANG NẮM GIỮ (T+{days_held})"
+________status_lbl = f"⏳ TIẾP TỤC GIỮ (T+{days_held} | Chưa chạm điểm bán)"
 ____return curr_c, status_lbl, "-"
 DEFAULT_TOP_125 = ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS','ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB','CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','HPG','HSG','NKG','VGS','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','GEG','NT2','PC1','REE','GEX','FPT','CMG','ELC','CTR','VGI','DGC','DCM','DPM','CSV','LAS','GVR','PHR','DRC','MWG','MSN','PNJ','DGW','FRT','VNM','SAB','KDC','MCH','PAN','DBC','BAF','HAG','ANV','VHC','GMD','HAH','VSC','VOS','VJC','HVN','CTD','VCG','HHV','LCG','FCN','CII','KSB','HT1','TNG','VGT','MSH','VCS','PTB')
 DANH_MUC_NHOM = {

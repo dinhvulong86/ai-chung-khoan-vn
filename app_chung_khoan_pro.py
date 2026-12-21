@@ -222,8 +222,10 @@ ________record_api_status("Realtime_TCBS", len(auto_map) > 0, "" if len(auto_map
 ____except Exception as e:
 ________record_api_status("Realtime_TCBS", False, str(e))
 ____return auto_map
+import time
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_fetch_ohlc(sym: str, orig_sym: str, is_index: bool, days: int, end_ts: int, start_ts: int, today_str: str) -> tuple:
+____time.sleep(0.08)
 ____df = pd.DataFrame()
 ____errs = []
 ____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
@@ -1623,9 +1625,9 @@ def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE") -> dic
 ____return predict_global_ai_probs(df_clean, exchange=exchange)
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL"):
 ____try:
-________chk_m = get_stock_data_checked(ma, days=400, min_bars=120)
+________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
-________if chk_m["status"] == "UNTRUSTED" or len(df_ma) < 120: return None
+________if chk_m["status"] == "UNTRUSTED" or len(df_ma) < 60: return None
 ________df_ma, rt_info = merge_realtime_iboard(df_ma, ma, iboard_data)
 ________df_ma = add_technical_indicators(df_ma).dropna()
 ________if len(df_ma) < 45: return None
@@ -1806,7 +1808,7 @@ ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
-________with ThreadPoolExecutor(max_workers=12) as ex:
+________with ThreadPoolExecutor(max_workers=4) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")

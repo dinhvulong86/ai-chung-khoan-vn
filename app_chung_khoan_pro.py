@@ -13,39 +13,64 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V9.0.5.6 Pro - Full Audited Architecture)", layout="wide")
-st.title("🚀 Hệ Thống Phân Tích Định Lượng & Chốt Kèo Đầu Tư (V9.0.5.6 Pro)")
-st.markdown("Kiến trúc chuẩn V9.0.5.6 Pro: **Data Integrity + Backtest 0.60% + AI Validation (Purge & Calibration) + Master Decision Engine + Paper Trading + Giám sát API**.")
+MODEL_VERSION = "V10.0.1-DataTrust"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.1 - Institutional Simulation)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.1)")
+st.markdown("Nâng cấp V10.0.1 (Data Trust & Lineage): **Chuẩn hóa trạng thái dữ liệu + Khóa Fail-Open VN-Index + AI Error Handling + Truy xuất nguồn gốc & Giám sát API**.")
 if "sys_warnings" not in st.session_state:
 ____st.session_state.sys_warnings = []
-def log_sys_warning(msg: str):
-____if msg not in st.session_state.sys_warnings:
-________st.session_state.sys_warnings.append(msg)
-if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
-____st.cache_data.clear()
-____st.session_state.pop("scan_kq", None)
-____st.rerun()
+if "api_health" not in st.session_state:
+____st.session_state.api_health = {}
+def record_api_status(provider: str, ok: bool, detail: str = ""):
+____h = st.session_state.api_health.setdefault(provider, {"ok": 0, "fail": 0, "last_status": "INIT", "last_time": "", "last_err": ""})
+____now_t = (datetime.utcnow() + timedelta(hours=7)).strftime("%H:%M:%S")
+____if ok:
+________h["ok"] += 1
+________h["last_status"] = "OK"
+________h["last_time"] = now_t
+____else:
+________h["fail"] += 1
+________h["last_status"] = "ERROR"
+________h["last_time"] = now_t
+________h["last_err"] = detail[:120]
+________warn_msg = f"[{now_t}] {provider}: {detail[:100]}"
+________if warn_msg not in st.session_state.sys_warnings:
+____________st.session_state.sys_warnings.append(warn_msg)
 import base64, io
 JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"
 JOURNAL_GH_FILE = "nhat_ky_giao_dich.csv"
-def load_journal_from_github() -> list:
+def load_journal_from_github() -> tuple:
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
-________if token:
-____________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{JOURNAL_GH_FILE}"
-____________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
-____________r = requests.get(api_url, headers=headers, timeout=6)
-____________if r.status_code == 200:
-________________raw_csv = base64.b64decode(r.json()["content"]).decode("utf-8-sig")
-________________df_j = pd.read_csv(io.StringIO(raw_csv))
-________________if not df_j.empty:
-____________________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
-____________________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
-____________________return df_j.to_dict("records")
-____except Exception:
-________pass
-____return []
+________if not token:
+____________record_api_status("GitHub_Journal", False, "Thiếu GITHUB_TOKEN trong Secrets")
+____________return [], "MISSING_TOKEN", "Chưa cấu hình GITHUB_TOKEN — Sổ cái chỉ lưu tạm trong phiên."
+________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{JOURNAL_GH_FILE}"
+________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+________r = requests.get(api_url, headers=headers, timeout=6)
+________if r.status_code == 200:
+____________raw_csv = base64.b64decode(r.json()["content"]).decode("utf-8-sig")
+____________df_j = pd.read_csv(io.StringIO(raw_csv))
+____________record_api_status("GitHub_Journal", True)
+____________if df_j.empty:
+________________return [], "EMPTY", "Sổ cái trên GitHub hiện đang trống (0 lệnh)."
+____________df_j["Ngày đóng"] = df_j["Ngày đóng"].fillna("").astype(str)
+____________df_j["Ghi chú"] = df_j["Ghi chú"].fillna("").astype(str)
+____________return df_j.to_dict("records"), "OK", f"Đã đồng bộ {len(df_j)} lệnh từ GitHub."
+________elif r.status_code == 404:
+____________record_api_status("GitHub_Journal", True)
+____________return [], "EMPTY", "Chưa có file sổ cái trên GitHub (sẽ tự tạo khi lưu lệnh đầu tiên)."
+________else:
+____________err_txt = f"HTTP {r.status_code}"
+____________record_api_status("GitHub_Journal", False, err_txt)
+____________return [], "ERROR", f"Lỗi tải sổ cái từ GitHub ({err_txt}) — Đã khóa ghi đè để bảo vệ dữ liệu gốc!"
+____except Exception as e:
+________record_api_status("GitHub_Journal", False, str(e))
+________return [], "ERROR", f"Mất kết nối GitHub ({e}) — Đã khóa ghi đè để bảo vệ dữ liệu gốc!"
 def save_journal_to_github(records: list) -> bool:
+____if st.session_state.get("journal_status") == "ERROR":
+________st.error("⛔ Không thể lưu vì lần tải sổ cái trước đang bị lỗi kết nối GitHub (tránh ghi đè mất dữ liệu cũ).")
+________return False
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________if not token:
@@ -66,6 +91,7 @@ ________if sha:
 ____________payload["sha"] = sha
 ________r_put = requests.put(api_url, json=payload, headers=headers, timeout=10)
 ________if r_put.status_code in (200, 201):
+____________st.session_state.journal_status = "OK"
 ____________return True
 ________else:
 ____________st.error(f"❌ Lỗi lưu GitHub ({r_put.status_code}): {r_put.text}")
@@ -74,7 +100,10 @@ ____except Exception as e:
 ________st.error(f"❌ Lỗi kết nối GitHub: {e}")
 ________return False
 if "nhat_ky_lenh" not in st.session_state:
-____st.session_state.nhat_ky_lenh = load_journal_from_github()
+____j_rows, j_stat, j_msg = load_journal_from_github()
+____st.session_state.nhat_ky_lenh = j_rows
+____st.session_state.journal_status = j_stat
+____st.session_state.journal_msg = j_msg
 def round_vn_tick(price: float, exchange: str = "HOSE") -> float:
 ____if price <= 0:
 ________return 0.0

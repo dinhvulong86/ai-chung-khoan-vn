@@ -17,6 +17,11 @@ MODEL_VERSION = "V10.0.3b-ActiveSetupAI"
 st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3b - Active Setup & Analog History)", layout="wide")
 st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3b)")
 st.markdown("Nâng cấp V10.0.3b: **Huấn luyện AI có điều kiện dòng tiền (tăng độ nhạy săn cổ phiếu tăng giá) + Bảng đối chiếu lịch sử tín hiệu tương tự trên từng mã ở Tab 1**.")
+if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
+____st.cache_data.clear()
+____st.cache_resource.clear()
+____st.session_state.pop("scan_kq", None)
+____st.rerun()
 GLOBAL_SYS_WARNINGS = []
 GLOBAL_API_HEALTH = {}
 if "sys_warnings" not in st.session_state:

@@ -304,11 +304,33 @@ ________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=Tr
 ________________df = df_tmp
 ________except Exception as e:
 ____________errs.append(f"SIM:{str(e)[:40]}")
-____if df.empty:
+____if df.empty and not is_index:
+________try:
+____________start_date = (datetime.strptime(today_str, '%Y-%m-%d') - timedelta(days=days)).strftime('%Y-%m-%d')
+____________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stock_prices?sort=date&q=code:{sym}~date:gte:{start_date}&size={min(int(days * 0.75), 1000)}"
+____________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
+____________items = res_vnd.get('data', [])
+____________if isinstance(items, list) and len(items) >= 30:
+________________raw_df = pd.DataFrame(items)
+________________df_tmp = pd.DataFrame({
+____________________'time': raw_df['date'].astype(str).str[:10],
+____________________'open': pd.to_numeric(raw_df['open'], errors='coerce'),
+____________________'high': pd.to_numeric(raw_df['high'], errors='coerce'),
+____________________'low': pd.to_numeric(raw_df['low'], errors='coerce'),
+____________________'close': pd.to_numeric(raw_df['close'], errors='coerce'),
+____________________'volume': pd.to_numeric(raw_df['nmVolume'], errors='coerce')
+________________})
+________________for col in ['open', 'high', 'low', 'close']:
+____________________if df_tmp[col].iloc[-1] < 1000:
+________________________df_tmp[col] = df_tmp[col] * 1000
+________________df = df_tmp.dropna().sort_values('time').reset_index(drop=True)
+________except Exception as e:
+____________errs.append(f"VND:{str(e)[:40]}")
+____if df.empty and is_index:
 ________try:
 ____________start_date = (datetime.strptime(today_str, '%Y-%m-%d') - timedelta(days=days)).strftime('%Y-%m-%d')
 ____________end_date = (datetime.strptime(today_str, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
-____________ticker_vn = "^VNINDEX" if orig_sym == "VNINDEX" else ("^HNX" if orig_sym in ["HNXINDEX", "HNX"] else (orig_sym if orig_sym.endswith(".VN") else f"{orig_sym}.VN"))
+____________ticker_vn = "^VNINDEX" if orig_sym == "VNINDEX" else "^HNX"
 ____________df_yf = yf.download(ticker_vn, start=start_date, end=end_date, progress=False, auto_adjust=True)
 ____________if df_yf is not None and not df_yf.empty:
 ________________if isinstance(df_yf.columns, pd.MultiIndex):
@@ -1671,8 +1693,8 @@ ____________"GTGD TB20 (Tỷ)": sig["avg_val_20_bil"], "Vol (%)": f"{float(last[
 ____________"Avg_Hold": bt["avg_hold_days"], "ATR_Val": round(float(last['ATR']), 0),
 ____________"Điểm Số": int(sig['buy_score']), "Khuyến nghị": sig["trang_thai"], "Phân tích & Lý do chi tiết": sig["ly_do"]
 ________}
-____except Exception:
-________return None
+____except Exception as e:
+________return {"__err__": f"{ma}: {type(e).__name__} - {str(e)}"}
 @st.cache_data(ttl=120, show_spinner=False)
 def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_lo: float, chot_loi: float, rt_close: float = 0.0, rt_high: float = 0.0, rt_low: float = 0.0):
 ____df_hist = get_stock_data(ma_cp, days=90)
@@ -1810,14 +1832,19 @@ ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.s
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
 ________with ThreadPoolExecutor(max_workers=4) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
+____________scan_errs = []
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")
 ________________r = f.result()
-________________if r is not None: kq.append(r)
+________________if isinstance(r, dict) and "__err__" in r:
+____________________scan_errs.append(r["__err__"])
+________________elif r is not None:
+____________________kq.append(r)
 ________stxt.text(f"✅ Hoàn tất phân tích {tong} mã (Đạt dữ liệu chuẩn: {len(kq)}/{tong} mã)!")
 ________st.session_state.scan_kq = kq
 ________if not kq:
-____________st.error(f"⚠️ Không có mã nào trong {tong} mã tải được dữ liệu lịch sử hợp lệ lúc này! Hãy mở thanh '🩺 GIÁM SÁT SỨC KHỎE DỮ LIỆU & API' ở đầu trang để xem chi tiết lỗi kết nối.")
+____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều trả về None do thiếu nến"
+____________st.error(f"⚠️ Chi tiết quét ({len(scan_errs)}/{tong} mã vấp lỗi): `{sample_err}`")
 ____if st.session_state.get("scan_kq"):
 ________df_raw = pd.DataFrame(st.session_state.scan_kq)
 ________# Tinh bang xep hang Suc manh Song Nganh (Sector Rotation)

@@ -13,10 +13,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.3-WalkForward"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3 - Walk-Forward Validation)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3)")
-st.markdown("Nâng cấp V10.0.3 (Validation Engine): **Walk-Forward 3 cửa sổ độc lập + Tập huấn luyện 60 mã đa ngành + Báo cáo lợi thế sau phí theo phân vị xác suất & Chế độ thị trường**.")
+MODEL_VERSION = "V10.0.3b-ActiveSetupAI"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3b - Active Setup & Analog History)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3b)")
+st.markdown("Nâng cấp V10.0.3b: **Huấn luyện AI có điều kiện dòng tiền (tăng độ nhạy săn cổ phiếu tăng giá) + Bảng đối chiếu lịch sử tín hiệu tương tự trên từng mã ở Tab 1**.")
 GLOBAL_SYS_WARNINGS = []
 GLOBAL_API_HEALTH = {}
 if "sys_warnings" not in st.session_state:
@@ -745,8 +745,9 @@ ____________fut_c10 = df_m['close'].shift(-10)
 ____________fut_min10 = df_m['low'].rolling(10).min().shift(-10)
 ____________ret10_net = ((fut_c10 - df_m['close']) / df_m['close']) - 0.006
 ____________y10 = ((ret10_net >= 0.055) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.055)).astype(int)
-____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c3.notna()
-____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c10.notna()
+____________active_setup = (df_m['Vol_Ratio'] >= 85.0) & ((df_m['Dist_MA20_Pct'] >= -4.5) | (df_m['Z_Score'] <= -1.1))
+____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c3.notna() & active_setup
+____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c10.notna() & active_setup
 ____________d3 = df_m.loc[m3, ['time'] + AI_FEATURES].copy()
 ____________d3['y'] = y3.loc[m3].values
 ____________d3['ret_net'] = ret3_net.loc[m3].values * 100.0
@@ -1595,6 +1596,49 @@ ________"rejection_reasons": rejections,
 ________"model_version": m_ver,
 ________"data_timestamp": d_ts
 ____}
+def find_historical_analogs(df_clean: pd.DataFrame, exchange: str = "HOSE", top_k: int = 8) -> dict:
+____# Tim cac phien trong qua khu (2 nam) tren chinh ma nay co trang thai ky thuat tuong tu phien hien tai
+____if len(df_clean) < 60:
+________return {"rows": [], "win_3d": 0.0, "avg_3d": 0.0, "win_10d": 0.0, "avg_10d": 0.0, "count": 0}
+____df_m = _prepare_ai_feature_df(df_clean, exchange=exchange).copy()
+____df_m['Ret_3D_Net'] = ((df_m['close'].shift(-3) - df_m['close']) / df_m['close']) * 100.0 - 0.60
+____df_m['Ret_10D_Net'] = ((df_m['close'].shift(-10) - df_m['close']) / df_m['close']) * 100.0 - 0.60
+____hist = df_m.iloc[:-11].dropna(subset=['Dist_MA20_Pct', 'RSI', 'Vol_Ratio', 'ST_Dir', 'Ret_3D_Net', 'Ret_10D_Net']).copy()
+____if hist.empty:
+________return {"rows": [], "win_3d": 0.0, "avg_3d": 0.0, "win_10d": 0.0, "avg_10d": 0.0, "count": 0}
+____cur = df_m.iloc[-1]
+____c_st = int(cur['ST_Dir'])
+____c_dist = float(cur['Dist_MA20_Pct'])
+____c_rsi = float(cur['RSI'])
+____c_vol = float(cur['Vol_Ratio'])
+____# Tinh khoang cach chuan hoa giua phien hien tai va tung phien qua khu cung xu huong SuperTrend
+____same_trend = hist[hist['ST_Dir'] == c_st].copy()
+____if len(same_trend) < 5:
+________same_trend = hist.copy()
+____same_trend['sim_dist'] = (
+________((same_trend['Dist_MA20_Pct'] - c_dist).abs() / 3.0) +
+________((same_trend['RSI'] - c_rsi).abs() / 12.0) +
+________((same_trend['Vol_Ratio'] - c_vol).abs() / 50.0)
+____)
+____analogs = same_trend.sort_values('sim_dist').head(top_k).sort_values('time', ascending=False)
+____rows = []
+____for _, r in analogs.iterrows():
+________r3 = float(r['Ret_3D_Net'])
+________r10 = float(r['Ret_10D_Net'])
+________rows.append({
+____________"Ngày xuất hiện": str(r['time']),
+____________"Giá lúc đó": f"{float(r['close']):,.0f} đ",
+____________"Cách MA20": f"{float(r['Dist_MA20_Pct']):+.1f}%",
+____________"RSI / Vol": f"RSI {float(r['RSI']):.0f} | Vol {float(r['Vol_Ratio']):.0f}%",
+____________"Sau 3 phiên (T+3)": f"{r3:+.2f}%",
+____________"Sau 10 phiên (T+10)": f"{r10:+.2f}%",
+____________"Diễn biến thực tế": "🟢 Tăng tốt" if (r3 >= 2.0 or r10 >= 5.0) else ("🔴 Giảm thêm" if (r3 <= -2.0 and r10 <= -3.0) else "🟡 Đi ngang / Phân hóa")
+________})
+____w3 = round(float((analogs['Ret_3D_Net'] > 0).mean() * 100.0), 1)
+____a3 = round(float(analogs['Ret_3D_Net'].mean()), 2)
+____w10 = round(float((analogs['Ret_10D_Net'] > 0).mean() * 100.0), 1)
+____a10 = round(float(analogs['Ret_10D_Net'].mean()), 2)
+____return {"rows": rows, "win_3d": w3, "avg_3d": a3, "win_10d": w10, "avg_10d": a10, "count": len(analogs)}
 def analyze_one_stock(symbol: str, days_history: int, epochs: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
 ____chk_data = get_stock_data_checked(symbol, days=days_history, min_bars=120)
 ____df = chk_data["df"]
@@ -1666,6 +1710,10 @@ ________sc3.metric("Kịch bản Trung vị (T+10)", f"{mc_p['paths_p50'][-1]:,.
 ________sc4.metric("Kịch bản Rủi ro (10%)", f"{mc_p['paths_p10'][-1]:,.0f} đ", f"Phiên DL: {sim_res['data_timestamp']} | {sim_res['model_version']}", delta_color="off")
 ________if sim_res["rejection_reasons"]:
 ____________st.warning("🚫 **Lý do Master Simulation Engine từ chối mở lệnh:** " + " • ".join(sim_res["rejection_reasons"]))
+____analog_res = find_historical_analogs(df_clean, exchange=exchange, top_k=8)
+____if analog_res["count"] > 0:
+________with st.expander(f"🕰️ LỊCH SỬ {analog_res['count']} LẦN XUẤT HIỆN TÍN HIỆU TƯƠNG TỰ TRÊN MÃ {symbol} — T+3 Thắng: {analog_res['win_3d']}% (TB {analog_res['avg_3d']:+.2f}%) | T+10 Thắng: {analog_res['win_10d']}% (TB {analog_res['avg_10d']:+.2f}%)", expanded=True):
+____________st.dataframe(pd.DataFrame(analog_res["rows"]), use_container_width=True, hide_index=True)
 ____if news_info["status"] == "BAD":
 ________st.error(f"🚨 CẢNH BÁO TIN XẤU DOANH NGHIỆP ({symbol}): Phát hiện tin tức bất lợi trong 5 ngày qua — Tự động khóa điểm mua mới!")
 ____if news_info["headlines"]:

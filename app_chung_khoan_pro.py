@@ -17,25 +17,30 @@ MODEL_VERSION = "V10.0.2-MasterSim"
 st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.2 - Master Simulation Engine)", layout="wide")
 st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.2)")
 st.markdown("Nâng cấp V10.0.2 (Master Simulation Engine): **Cổng kiểm soát 9 bước duy nhất + Mô phỏng 1.000 kịch bản giá tương lai (Monte Carlo) & Truy xuất nguồn gốc**.")
+GLOBAL_SYS_WARNINGS = []
+GLOBAL_API_HEALTH = {}
 if "sys_warnings" not in st.session_state:
-____st.session_state.sys_warnings = []
+____st.session_state.sys_warnings = GLOBAL_SYS_WARNINGS
 if "api_health" not in st.session_state:
-____st.session_state.api_health = {}
+____st.session_state.api_health = GLOBAL_API_HEALTH
 def record_api_status(provider: str, ok: bool, detail: str = ""):
-____h = st.session_state.api_health.setdefault(provider, {"ok": 0, "fail": 0, "last_status": "INIT", "last_time": "", "last_err": ""})
-____now_t = (datetime.utcnow() + timedelta(hours=7)).strftime("%H:%M:%S")
-____if ok:
-________h["ok"] += 1
-________h["last_status"] = "OK"
-________h["last_time"] = now_t
-____else:
-________h["fail"] += 1
-________h["last_status"] = "ERROR"
-________h["last_time"] = now_t
-________h["last_err"] = detail[:120]
-________warn_msg = f"[{now_t}] {provider}: {detail[:100]}"
-________if warn_msg not in st.session_state.sys_warnings:
-____________st.session_state.sys_warnings.append(warn_msg)
+____try:
+________h = GLOBAL_API_HEALTH.setdefault(provider, {"ok": 0, "fail": 0, "last_status": "INIT", "last_time": "", "last_err": ""})
+________now_t = (datetime.utcnow() + timedelta(hours=7)).strftime("%H:%M:%S")
+________if ok:
+____________h["ok"] += 1
+____________h["last_status"] = "OK"
+____________h["last_time"] = now_t
+________else:
+____________h["fail"] += 1
+____________h["last_status"] = "ERROR"
+____________h["last_time"] = now_t
+____________h["last_err"] = detail[:120]
+____________warn_msg = f"[{now_t}] {provider}: {detail[:100]}"
+____________if warn_msg not in GLOBAL_SYS_WARNINGS:
+________________GLOBAL_SYS_WARNINGS.append(warn_msg)
+____except Exception:
+________pass
 import base64, io
 JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"
 JOURNAL_GH_FILE = "nhat_ky_giao_dich.csv"

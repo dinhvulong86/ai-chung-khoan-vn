@@ -322,9 +322,9 @@ ________except Exception as e:
 ____________errs.append(f"YF:{str(e)[:40]}")
 ____return df, " | ".join(errs)
 def get_stock_data(symbol: str, days: int = 550) -> pd.DataFrame:
-____now_vn = datetime.utcnow() + timedelta(hours=7)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
 ____today_str = now_vn.strftime('%Y-%m-%d')
-____end_ts = int((now_vn + timedelta(days=1)).timestamp())
+____end_ts = int(now_vn.timestamp())
 ____start_ts = int((now_vn - timedelta(days=days)).timestamp())
 ____sym = symbol.upper().strip()
 ____orig_sym = sym
@@ -332,119 +332,11 @@ ____is_index = sym in ["VNINDEX", "HNXINDEX", "HNX", "VN30", "HNX30"]
 ____if sym == "HNXINDEX": sym = "HNX"
 ____df, err_detail = _cached_fetch_ohlc(sym, orig_sym, is_index, days, end_ts, start_ts, today_str)
 ____if df.empty:
-_________cached_fetch_ohlc.clear()
 ________record_api_status("Historical_OHLC", False, f"{orig_sym}: {err_detail or 'Trống dữ liệu'}")
 ________return df
 ____df = df.drop_duplicates(subset=['time'], keep='last').sort_values('time').reset_index(drop=True)
 ____df = df[(df['close'] > 0) & (df['high'] >= df['low'])].reset_index(drop=True)
 ____record_api_status("Historical_OHLC", True)
-____return df
-____sym = symbol.upper().strip()
-____df = pd.DataFrame()
-____# Hỗ trợ ánh xạ mã chỉ số chuẩn xác cho cả VNINDEX và HNXINDEX
-____orig_sym = sym
-____is_index = sym in ["VNINDEX", "HNXINDEX", "HNX", "VN30", "HNX30"]
-____if sym == "HNXINDEX": sym = "HNX"
-____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
-________if df_check.empty or len(df_check) < 5 or is_index:
-____________return False
-________rets = df_check['close'].pct_change().abs().dropna()
-________# Biên độ tối đa sàn UPCOM là 15%, nếu có phiên biến động > 16.5% là dấu hiệu dữ liệu chưa/lệch điều chỉnh cổ tức
-________return bool((rets > 0.165).any())
-____try:
-________url_vci = "https://trading." + "vietcap.com.vn/api/chart/OHLCChart/gap"
-________payload_vci = {"timeFrame": "ONE_DAY", "symbols": [sym], "to": end_ts, "countBack": min(int(days * 0.75), 1000)}
-________headers_vci = {'User-Agent': 'Mozilla/5.0', 'Content-Type': 'application/json', 'Origin': 'https://vietcap.com.vn', 'Referer': 'https://vietcap.com.vn'}
-________res_vci = requests.post(url_vci, json=payload_vci, headers=headers_vci, timeout=8).json()
-________if isinstance(res_vci, list) and len(res_vci) > 0:
-____________d = res_vci[0]
-____________if isinstance(d, dict) and d.get('t') and len(d.get('t')) >= 30:
-________________df_tmp = pd.DataFrame({
-____________________'time': pd.to_datetime(pd.to_numeric(d.get('t')), unit='s').strftime('%Y-%m-%d'),
-____________________'open': pd.to_numeric(d.get('o'), errors='coerce'),
-____________________'high': pd.to_numeric(d.get('h'), errors='coerce'),
-____________________'low': pd.to_numeric(d.get('l'), errors='coerce'),
-____________________'close': pd.to_numeric(d.get('c'), errors='coerce'),
-____________________'volume': pd.to_numeric(d.get('v'), errors='coerce')
-________________})
-________________if not is_index:
-____________________for col in ['open', 'high', 'low', 'close']:
-________________________if df_tmp[col].iloc[-1] < 1000:
-____________________________df_tmp[col] = df_tmp[col] * 1000
-________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
-________________if not _has_dividend_anomaly(df_tmp):
-____________________df = df_tmp
-____except Exception:
-________pass
-____if df.empty:
-________try:
-____________ep_dnse = "/chart-api/v2/ohlcs/index" if is_index else "/chart-api/v2/ohlcs/stock"
-____________url_dnse = "https://services." + "entrade.com.vn" + ep_dnse
-____________params_dnse = {"symbol": sym, "resolution": "1D", "from": start_ts, "to": end_ts}
-____________res_dnse = requests.get(url_dnse, params=params_dnse, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
-____________if isinstance(res_dnse, dict) and res_dnse.get('t') and len(res_dnse.get('t')) >= 30:
-________________df_tmp = pd.DataFrame({
-____________________'time': pd.to_datetime(pd.to_numeric(res_dnse.get('t')), unit='s').strftime('%Y-%m-%d'),
-____________________'open': pd.to_numeric(res_dnse.get('o'), errors='coerce'),
-____________________'high': pd.to_numeric(res_dnse.get('h'), errors='coerce'),
-____________________'low': pd.to_numeric(res_dnse.get('l'), errors='coerce'),
-____________________'close': pd.to_numeric(res_dnse.get('c'), errors='coerce'),
-____________________'volume': pd.to_numeric(res_dnse.get('v'), errors='coerce')
-________________})
-________________if not is_index:
-____________________for col in ['open', 'high', 'low', 'close']:
-________________________if df_tmp[col].iloc[-1] < 1000:
-____________________________df_tmp[col] = df_tmp[col] * 1000
-________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
-________________if not _has_dividend_anomaly(df_tmp):
-____________________df = df_tmp
-________except Exception:
-____________pass
-____if df.empty and not is_index:
-________try:
-____________url_sim = "https://api." + f"simplize.vn/api/historical/quote/prices/{sym}?page=0&size={min(int(days * 0.75), 1000)}"
-____________res_sim = requests.get(url_sim, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
-____________items = res_sim.get('data', [])
-____________if isinstance(items, list) and len(items) >= 30:
-________________raw_df = pd.DataFrame(items)
-________________df_tmp = pd.DataFrame({
-____________________'time': pd.to_datetime(raw_df.get('date'), unit='s').dt.strftime('%Y-%m-%d'),
-____________________'open': pd.to_numeric(raw_df.get('priceOpen'), errors='coerce'),
-____________________'high': pd.to_numeric(raw_df.get('priceHigh'), errors='coerce'),
-____________________'low': pd.to_numeric(raw_df.get('priceLow'), errors='coerce'),
-____________________'close': pd.to_numeric(raw_df.get('priceClose'), errors='coerce'),
-____________________'volume': pd.to_numeric(raw_df.get('totalVolume'), errors='coerce')
-________________})
-________________for col in ['open', 'high', 'low', 'close']:
-____________________if df_tmp[col].iloc[-1] < 1000:
-________________________df_tmp[col] = df_tmp[col] * 1000
-________________df_tmp = df_tmp.dropna().sort_values('time').reset_index(drop=True)
-________________df = df_tmp
-________except Exception:
-____________pass
-____if df.empty:
-________try:
-____________start_date = (now_vn - timedelta(days=days)).strftime('%Y-%m-%d')
-____________ticker_vn = "^VNINDEX" if orig_sym == "VNINDEX" else ("^HNX" if orig_sym in ["HNXINDEX", "HNX"] else (orig_sym if orig_sym.endswith(".VN") else f"{orig_sym}.VN"))
-____________df_yf = yf.download(ticker_vn, start=start_date, end=today_str, progress=False, auto_adjust=True)
-____________if df_yf is not None and not df_yf.empty:
-________________if isinstance(df_yf.columns, pd.MultiIndex):
-____________________df_yf.columns = df_yf.columns.get_level_values(0)
-________________df_yf = df_yf.reset_index()
-________________df_yf = df_yf.loc[:, ('Date', 'Open', 'High', 'Low', 'Close', 'Volume')].copy()
-________________df_yf.columns = ['time', 'open', 'high', 'low', 'close', 'volume']
-________________df_yf['time'] = pd.to_datetime(df_yf['time']).dt.strftime('%Y-%m-%d')
-________________for col in ['open', 'high', 'low', 'close', 'volume']:
-____________________df_yf[col] = pd.to_numeric(df_yf[col], errors='coerce')
-________________df = df_yf.dropna().sort_values('time').reset_index(drop=True)
-________except Exception:
-____________pass
-____if not df.empty:
-________df = df.drop_duplicates(subset=['time'], keep='last').sort_values('time').reset_index(drop=True)
-________df = df[(df['close'] > 0) & (df['high'] >= df['low'])].reset_index(drop=True)
-________record_api_status("Historical_OHLC", True)
-____else:
-________record_api_status("Historical_OHLC", False, f"Không tải được dữ liệu lịch sử mã {orig_sym}")
 ____return df
 def get_stock_data_checked(symbol: str, days: int = 550, min_bars: int = 55) -> dict:
 ____df = get_stock_data(symbol, days=days)

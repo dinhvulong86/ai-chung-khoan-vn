@@ -2504,7 +2504,9 @@ ________st.error(f"🚨 {j_msg_now}")
 ____elif j_stat_now in ["EMPTY", "MISSING_TOKEN"] and j_msg_now:
 ________st.info(f"ℹ️ {j_msg_now}")
 ____st.caption(f"🔗 **Trạng thái đồng bộ Event Ledger GitHub:** `{l_stat_now}` — {l_msg_now}")
-____nav_paper_init = st.number_input("💼 Vốn gốc Paper Trading (VNĐ):", min_value=10000000, value=100000000, step=10000000, format="%d", key="nav_paper_init")
+____nav_c1, nav_c2 = st.columns(2)
+____nav_paper_init = nav_c1.number_input("💼 Vốn gốc ban đầu (VNĐ):", min_value=1000000, value=100000000, step=1000000, format="%d", key="nav_paper_init")
+____cash_adj_vnd = nav_c2.number_input("💵 Điều chỉnh Tiền mặt / Nạp-Rút / Cổ tức (VNĐ):", value=0, step=500000, format="%d", key="cash_adj_vnd", help="Nhập số dương (+) nếu nạp thêm vốn hoặc nhận cổ tức tiền mặt; nhập số âm (-) nếu rút tiền hoặc trừ phí ngoài.")
 ____# Tinh truoc Tien mat kha dung (Cash Available) de kiem soat suc mua khi khop lenh moi
 ____pre_cash_used, pre_realized = 0.0, 0.0
 ____for it_pre in st.session_state.nhat_ky_lenh:
@@ -2557,12 +2559,22 @@ ________________st.rerun()
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
 ________if "Khối lượng" not in df_edit.columns:
-____________df_edit["Khối lượng"] = 1000
-________df_edit["Khối lượng"] = pd.to_numeric(df_edit["Khối lượng"], errors="coerce").fillna(1000).astype(int)
+____________df_edit["Khối lượng"] = 100
+________df_edit["Khối lượng"] = pd.to_numeric(df_edit["Khối lượng"], errors="coerce").fillna(100).astype(int)
+________pref_cols = [c for c in ["Ngày vào", "Mã CP", "Khối lượng", "Giá vào (đ)", "Cắt lỗ (đ)", "Chốt lời (đ)", "Giá đóng tay (đ)", "Ngày đóng", "Vòng đời", "Ghi chú"] if c in df_edit.columns]
+________other_cols = [c for c in df_edit.columns if c not in pref_cols]
+________df_edit = df_edit[pref_cols + other_cols]
 ________edited_df = st.data_editor(
 ____________df_edit,
 ____________num_rows="dynamic",
 ____________use_container_width=True,
+____________column_config={
+________________"Khối lượng": st.column_config.NumberColumn("Khối lượng (CP)", min_value=100, step=100, format="%d"),
+________________"Giá vào (đ)": st.column_config.NumberColumn("Giá vào (đ)", min_value=0, step=50, format="%d"),
+________________"Cắt lỗ (đ)": st.column_config.NumberColumn("Cắt lỗ (đ)", min_value=0, step=50, format="%d"),
+________________"Chốt lời (đ)": st.column_config.NumberColumn("Chốt lời (đ)", min_value=0, step=50, format="%d"),
+________________"Giá đóng tay (đ)": st.column_config.NumberColumn("Giá đóng tay (đ)", min_value=0, step=50, format="%d")
+____________},
 ____________key="editor_nk"
 ________)
 ________btn_c1, btn_c2, btn_c3 = st.columns((1.5, 2.2, 1.3))
@@ -2613,9 +2625,10 @@ ____________________cash_used_open += buy_cost_vnd
 ____________________market_val_open += sell_est_vnd
 ____________pnl_net_pct = (pnl_vnd / max(buy_cost_vnd, 1.0)) * 100.0
 ____________bang_cd.append({"Ngày vào": it.get("Ngày vào", ""), "Mã CP": mc, "KL (CP)": f"{sh_it:,}", "Giá vào": round(gv, 0), "Giá TT/Khớp": round(gk, 0), "Ngày đóng": nd, "Lãi/Lỗ ròng (đ)": f"{pnl_vnd:+,.0f} đ", "Lãi/Lỗ (%)": f"{pnl_net_pct:+.2f}%", "Trạng thái": kq_nk, "Ghi chú": it.get("Ghi chú", "")})
-________total_nav_now = nav_paper_init + realized_pnl_vnd + (market_val_open - cash_used_open)
-________cash_avail = nav_paper_init + realized_pnl_vnd - cash_used_open
-________nav_chg_pct = ((total_nav_now - nav_paper_init) / max(nav_paper_init, 1.0)) * 100.0
+________effective_base_nav = float(nav_paper_init) + float(cash_adj_vnd)
+________total_nav_now = effective_base_nav + realized_pnl_vnd + (market_val_open - cash_used_open)
+________cash_avail = effective_base_nav + realized_pnl_vnd - cash_used_open
+________nav_chg_pct = ((total_nav_now - effective_base_nav) / max(effective_base_nav, 1.0)) * 100.0
 ________wr_paper = (closed_wins / closed_total * 100.0) if closed_total > 0 else 0.0
 ________pm1, pm2, pm3, pm4 = st.columns(4)
 ________pm1.metric("Tổng Tài Sản Ròng (NAV)", f"{total_nav_now:,.0f} đ", f"{nav_chg_pct:+.2f}% so với vốn gốc")

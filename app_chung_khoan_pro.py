@@ -460,7 +460,6 @@ ____if age_days > 5:
 ________return {"df": df, "status": "DATA_WARNING", "legacy_status": "DEGRADED", "reason": f"Dữ liệu lịch sử trễ {age_days} ngày (Phiên cuối: {last_t})", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 ____return {"df": df, "status": "DATA_OK", "legacy_status": "TRUSTED", "reason": "OK", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 def get_intraday_vol_multiplier() -> float:
-def get_intraday_vol_multiplier() -> float:
 ____# Tinh he so phong dai khoi luong du phong ca ngay theo dung gio khop lenh HOSE/HNX/KRX (240 phut: 09:15-11:30 & 13:00-14:45)
 ____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
 ____if now_vn.weekday() >= 5:

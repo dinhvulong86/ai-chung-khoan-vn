@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.6-BacktestEngine"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.6 - Backtest Engine 500P)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.6)")
-st.markdown("Mốc nghiệm thu V10.0.6: **Backtest Engine 500 Phiên Bảo Thủ (Ưu tiên Stop Loss trước Take Profit, kiểm soát khóa trần/sàn & trượt giá thực tế)**.")
+MODEL_VERSION = "V10.0.7-EventLedger"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.7 - Paper Trading & Event Ledger)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.7)")
+st.markdown("Mốc nghiệm thu V10.0.7: **Execution Simulator + Paper Trading + Event Ledger trên GitHub (Kiểm soát sức mua tiền mặt, vòng đời OPEN/CLOSED & đồng bộ nhật ký đối chứng SYNCED)**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -110,11 +110,76 @@ ____________return False
 ____except Exception as e:
 ________st.error(f"❌ Lỗi kết nối GitHub: {e}")
 ________return False
+EVENT_LEDGER_FILE = "event_ledger.csv"
+def load_event_ledger_from_github() -> tuple:
+____try:
+________token = st.secrets.get("GITHUB_TOKEN", "")
+________if not token:
+____________return list(), "SYNC_ERROR", "Thiếu GITHUB_TOKEN"
+________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{EVENT_LEDGER_FILE}"
+________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+________r = requests.get(api_url, headers=headers, timeout=6)
+________if r.status_code == 200:
+____________raw_csv = base64.b64decode(r.json()["content"]).decode("utf-8-sig")
+____________df_ev = pd.read_csv(io.StringIO(raw_csv))
+____________record_api_status("GitHub_EventLedger", True)
+____________if df_ev.empty:
+________________return list(), "SYNCED", "Event Ledger trên GitHub hiện trống."
+____________return df_ev.to_dict("records"), "SYNCED", f"Đã đồng bộ {len(df_ev)} sự kiện đối chứng từ GitHub."
+________elif r.status_code == 404:
+____________record_api_status("GitHub_EventLedger", True)
+____________return list(), "SYNCED", "Sẵn sàng tạo mới event_ledger.csv trên GitHub."
+________else:
+____________record_api_status("GitHub_EventLedger", False, f"HTTP {r.status_code}")
+____________return list(), "SYNC_ERROR", f"Lỗi tải Event Ledger (HTTP {r.status_code})"
+____except Exception as e:
+________record_api_status("GitHub_EventLedger", False, str(e)[:80])
+________return list(), "SYNC_ERROR", f"Mất kết nối Event Ledger ({str(e)[:60]})"
+def save_event_ledger_to_github(events: list) -> bool:
+____if not events:
+________return True
+____try:
+________token = st.secrets.get("GITHUB_TOKEN", "")
+________if not token:
+____________st.session_state.ledger_status = "SYNC_ERROR"
+____________return False
+________api_url = "https://api." + "github.com" + f"/repos/{JOURNAL_GH_REPO}/contents/{EVENT_LEDGER_FILE}"
+________headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+________sha = None
+________r_get = requests.get(api_url, headers=headers, timeout=8)
+________if r_get.status_code == 200:
+____________sha = r_get.json().get("sha")
+________df_save = pd.DataFrame(events).drop_duplicates(subset=["key"], keep="last")
+________csv_str = df_save.to_csv(index=False)
+________payload = {
+____________"message": f"Sync event_ledger ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+____________"content": base64.b64encode(csv_str.encode("utf-8-sig")).decode("utf-8")
+________}
+________if sha:
+____________payload["sha"] = sha
+________r_put = requests.put(api_url, json=payload, headers=headers, timeout=10)
+________if r_put.status_code in (200, 201):
+____________st.session_state.ledger_status = "SYNCED"
+____________st.session_state.ledger_msg = f"Đã đồng bộ {len(df_save)} sự kiện lên GitHub ({datetime.now().strftime('%H:%M:%S')})."
+____________record_api_status("GitHub_EventLedger", True)
+____________return True
+________st.session_state.ledger_status = "SYNC_ERROR"
+________record_api_status("GitHub_EventLedger", False, f"HTTP {r_put.status_code}")
+________return False
+____except Exception as e:
+________st.session_state.ledger_status = "SYNC_ERROR"
+________record_api_status("GitHub_EventLedger", False, str(e)[:80])
+________return False
 if "nhat_ky_lenh" not in st.session_state:
 ____j_rows, j_stat, j_msg = load_journal_from_github()
 ____st.session_state.nhat_ky_lenh = j_rows
 ____st.session_state.journal_status = j_stat
 ____st.session_state.journal_msg = j_msg
+if "event_ledger" not in st.session_state:
+____ev_rows, ev_stat, ev_msg = load_event_ledger_from_github()
+____st.session_state.event_ledger = ev_rows
+____st.session_state.ledger_status = ev_stat
+____st.session_state.ledger_msg = ev_msg
 def round_vn_tick(price: float, exchange: str = "HOSE") -> float:
 ____if price <= 0:
 ________return 0.0
@@ -2022,13 +2087,15 @@ ________is_closed_day = (t_str < today_str)
 ________# 1. Bo qua T+0 va T+1 vi co phieu chua ve tai khoan (Luat T+2.5 Viet Nam)
 ________if idx < 2:
 ____________continue
-________# 2. Tu phien T+2 (idx >= 2) tro di, hang da ve tai khoan moi kiem tra chot loi / cat lo
-________if float(r['high']) >= chot_loi:
-____________return chot_loi, "🎉 ĐẠT CHỐT LỜI", t_str
+________# 2. Tu phien T+2 (idx >= 2) tro di: Quy tac bao thu uu tien kiem tra Cat lo TRUOC Chot loi
+________if float(r['open']) <= cat_lo:
+____________return float(r['open']), "🛑 MỞ CỬA THỦNG CẮT LỖ", t_str
 ________if float(r['low']) <= cat_lo * 0.985:
 ____________return round(cat_lo * 0.985, 0), "🛑 THỦNG SÂU CẮT LỖ", t_str
 ________if is_closed_day and float(r['close']) <= cat_lo:
 ____________return float(r['close']), "🛑 ĐÓNG CỬA THỦNG CẮT LỖ", t_str
+________if float(r['high']) >= chot_loi:
+____________return chot_loi, "🎉 ĐẠT CHỐT LỜI", t_str
 ____curr_c = float(df_sub['close'].iloc[-1])
 ____max_since_entry = float(df_sub['high'].max())
 ____days_held = len(df_sub) - 1
@@ -2380,14 +2447,34 @@ ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_2.csv", mime="text/csv")
 with tab3:
-____st.subheader("📝 Paper Trading & Nhật Ký Thực Chiến (Chuẩn Lô 100 + Phí/Thuế/Trượt Giá + Quản Lý NAV)")
+____st.subheader("📝 Paper Trading & Event Ledger Thực Chiến (Vòng Đời OPEN/CLOSED + Kiểm Soát Sức Mua + GitHub Sync)")
 ____j_stat_now = st.session_state.get("journal_status", "OK")
 ____j_msg_now = st.session_state.get("journal_msg", "")
+____l_stat_now = st.session_state.get("ledger_status", "SYNCED")
+____l_msg_now = st.session_state.get("ledger_msg", "")
 ____if j_stat_now == "ERROR":
 ________st.error(f"🚨 {j_msg_now}")
 ____elif j_stat_now in ["EMPTY", "MISSING_TOKEN"] and j_msg_now:
 ________st.info(f"ℹ️ {j_msg_now}")
+____st.caption(f"🔗 **Trạng thái đồng bộ Event Ledger GitHub:** `{l_stat_now}` — {l_msg_now}")
 ____nav_paper_init = st.number_input("💼 Vốn gốc Paper Trading (VNĐ):", min_value=10000000, value=100000000, step=10000000, format="%d", key="nav_paper_init")
+____# Tinh truoc Tien mat kha dung (Cash Available) de kiem soat suc mua khi khop lenh moi
+____pre_cash_used, pre_realized = 0.0, 0.0
+____for it_pre in st.session_state.nhat_ky_lenh:
+________mc_p = str(it_pre.get("Mã CP", "")).upper().strip()
+________gv_p = float(it_pre.get("Giá vào (đ)", 0) or 0)
+________sh_p = int(it_pre.get("Khối lượng", 1000) or 1000)
+________if not mc_p or gv_p <= 0:
+____________continue
+________b_cost_p = gv_p * sh_p * 1.0015
+________gdt_p = float(it_pre.get("Giá đóng tay (đ)", 0) or 0)
+________if gdt_p > 0:
+____________pre_realized += (gdt_p * sh_p * 0.9970) - b_cost_p
+________elif str(it_pre.get("Vòng đời", "OPEN")) == "CLOSED":
+____________pre_realized += (gv_p * sh_p * 0.9970) - b_cost_p
+________else:
+____________pre_cash_used += b_cost_p
+____curr_cash_avail = max(nav_paper_init + pre_realized - pre_cash_used, 0.0)
 ____with st.form("form_them_ma"):
 ________fc1, fc2, fc3, fc4, fc5, fc6 = st.columns((1.1, 1.1, 1.2, 1.2, 1.2, 1.8))
 ________ma_luu = fc1.text_input("Mã CP:", placeholder="VD: POW, HAG").upper().strip()
@@ -2399,21 +2486,27 @@ ________ghi_chu = fc6.text_input("Ghi chú:", value="Điểm mua chuẩn R:R >= 
 ________sub_luu = fc6.form_submit_button("➕ Khớp lệnh Paper Trade", type="primary")
 ____if sub_luu and ma_luu:
 ________info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict, market_regime=vn_compass["status"])
-________now_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
+________now_str = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d')
+________now_ts_ev = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M')
 ________if info_ma or g_vao_t > 0:
 ____________ex_ma = info_ma["Sàn"] if info_ma else "HOSE"
 ____________raw_gv = float(g_vao_t) if g_vao_t > 0 else float(info_ma["Giá hiện tại (đ)"])
-____________# Mo phong truot gia mua 0.15% va lam tron buoc gia chuan san
-____________gv = round_vn_tick(raw_gv * 1.0015, ex_ma) if g_vao_t == 0 else raw_gv
-____________# Kiem tra tran/san va gioi han thanh khoan (toi da 5% GTGD TB20 phien)
+____________# Ap dung truot gia mua 0.15% dong nhat cho ca lenh tu dong lan nhap tay
+____________gv = round_vn_tick(raw_gv * 1.0015, ex_ma)
 ____________max_liq_shares = int(((float(info_ma["GTGD TB20 (Tỷ)"]) * 1e9 * 0.05) / max(gv, 1.0)) // 100) * 100 if info_ma else kl_mua
-____________final_shares = max(100, min(int(kl_mua // 100) * 100, max(max_liq_shares, 100)))
-____________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv * 0.93, ex_ma))
-____________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv * 1.10, ex_ma))
-____________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Khối lượng": final_shares, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
-____________save_journal_to_github(st.session_state.nhat_ky_lenh)
-____________st.success(f"Đã khớp mô phỏng {final_shares:,} CP {ma_luu} giá {gv:,.0f}đ (đã tính trượt giá 0.15%)!")
-____________st.rerun()
+____________max_cash_shares = int((curr_cash_avail / max(gv * 1.0015, 1.0)) // 100) * 100
+____________if max_cash_shares < 100:
+________________st.error(f"⛔ TỪ CHỐI KHỚP LỆNH (REJECTED): Tiền mặt khả dụng ({curr_cash_avail:,.0f} đ) không đủ mua tối thiểu 100 CP {ma_luu} giá {gv:,.0f} đ!")
+____________else:
+________________final_shares = max(100, min(int(kl_mua // 100) * 100, max(max_liq_shares, 100), max_cash_shares))
+________________cl = float(c_lo_t) if c_lo_t > 0 else (float(info_ma["Cắt lỗ (đ)"]) if info_ma else round_vn_tick(gv * 0.93, ex_ma))
+________________cloi = float(c_loi_t) if c_loi_t > 0 else (float(info_ma["Chốt lời (đ)"]) if info_ma else round_vn_tick(gv * 1.10, ex_ma))
+________________st.session_state.nhat_ky_lenh.append({"Ngày vào": now_str, "Mã CP": ma_luu, "Vòng đời": "OPEN", "Khối lượng": final_shares, "Giá vào (đ)": round(gv, 0), "Cắt lỗ (đ)": round(cl, 0), "Chốt lời (đ)": round(cloi, 0), "Giá đóng tay (đ)": 0.0, "Ngày đóng": "", "Ghi chú": ghi_chu})
+________________save_journal_to_github(st.session_state.nhat_ky_lenh)
+________________st.session_state.event_ledger.append({"key": f"FILL_{now_ts_ev}_{ma_luu}", "Thời gian": now_ts_ev, "Loại sự kiện": "ORDER_FILLED", "Mã CP": ma_luu, "Khung": "T3", "Giá": round(gv, 0), "Chi tiết": f"Khớp {final_shares:,} CP | SL {cl:,.0f} | TP {cloi:,.0f} | {ghi_chu}"})
+________________save_event_ledger_to_github(st.session_state.event_ledger)
+________________st.success(f"✅ FILLED -> OPEN: Đã khớp {final_shares:,} CP {ma_luu} giá {gv:,.0f}đ (trượt giá 0.15%, sức mua còn {curr_cash_avail - final_shares*gv*1.0015:,.0f} đ)!")
+________________st.rerun()
 ____if st.session_state.nhat_ky_lenh:
 ________df_edit = pd.DataFrame(st.session_state.nhat_ky_lenh)
 ________if "Khối lượng" not in df_edit.columns:
@@ -2486,9 +2579,33 @@ ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
 ____else:
 ________st.info("Sổ cái Paper Trading hiện đang trống (hoặc chưa kết nối được GitHub). Hãy nhập lệnh ở form trên để bắt đầu theo dõi mô phỏng thực chiến.")
+____# Gop nhat ky tin hieu bi tu choi trong phien vao Event Ledger & hien thi toan bo lich su doi chung
 ____if st.session_state.get("rejected_signals"):
-________with st.expander(f"🛡️ Nhật ký Tín hiệu bị Master Decision Engine từ chối ({len(st.session_state.rejected_signals)} tín hiệu — Dùng để đánh giá bộ lọc rủi ro)", expanded=False):
-____________df_rej = pd.DataFrame(st.session_state.rejected_signals).drop(columns=["key"], errors="ignore")
-____________st.dataframe(df_rej, use_container_width=True, hide_index=True)
+________existing_keys = {str(x.get("key", "")) for x in st.session_state.event_ledger}
+________new_added = False
+________for rj in st.session_state.rejected_signals:
+____________rk = str(rj.get("key", ""))
+____________if rk and rk not in existing_keys:
+________________st.session_state.event_ledger.append({
+____________________"key": rk,
+____________________"Thời gian": rj.get("Thời gian", ""),
+____________________"Loại sự kiện": f"SIGNAL_{rj.get('Trạng thái', 'REJECTED')}",
+____________________"Mã CP": rj.get("Mã CP", ""),
+____________________"Khung": rj.get("Khung", "T3"),
+____________________"Giá": rj.get("Giá lúc phát tín hiệu", 0),
+____________________"Chi tiết": f"[{rj.get('Mẫu hình gốc', '')}] {rj.get('Lý do Master Engine từ chối', '')}"
+________________})
+________________existing_keys.add(rk)
+________________new_added = True
+________if new_added:
+____________save_event_ledger_to_github(st.session_state.event_ledger)
+____if st.session_state.get("event_ledger"):
+________with st.expander(f"📒 EVENT LEDGER ĐỐI CHỨNG DÀI HẠN ({len(st.session_state.event_ledger)} sự kiện — Trạng thái: {st.session_state.get('ledger_status', 'SYNCED')})", expanded=False):
+____________if st.button("🔄 Đồng bộ Event Ledger lên GitHub ngay", key="btn_sync_ledger"):
+________________if save_event_ledger_to_github(st.session_state.event_ledger):
+____________________st.toast("✅ Đã đồng bộ Event Ledger lên GitHub!")
+____________________st.rerun()
+____________df_ev_disp = pd.DataFrame(st.session_state.event_ledger).drop(columns=["key"], errors="ignore")
+____________st.dataframe(df_ev_disp, use_container_width=True, hide_index=True)
 """
 exec('\n'.join((' ' * (len(l) - len(l.lstrip(chr(95))))) + l.lstrip(chr(95)) for l in raw_code.strip().splitlines()))

@@ -10,3 +10,5 @@
 2026-12-22_NVB_T3,2026-12-22 15:27,SIGNAL_REJECTED,NVB,T3,16600,[🟢 TÍN HIỆU MUA ĐẸP (R:R TỐT)] Xác suất AI T+3 chưa đạt ngưỡng thực chiến (42.0% < 50%)
 2026-12-22_BCM_T3,2026-12-22 15:27,SIGNAL_REJECTED,BCM,T3,30050,[⚡ SĂN NHỊP HỒI T+3 (BẮT ĐÁY)] Xác suất AI T+3 chưa đạt ngưỡng thực chiến (43.6% < 50%)
 2026-12-22_AAS_T3,2026-12-22 15:27,SIGNAL_REJECTED,AAS,T3,10700,"[🟡 NẮM GIỮ / THEO DÕI] Xu hướng thị trường chung xấu (BEAR, scale = 0%) | Xác suất AI T+3 chưa đạt ngưỡng thực chiến (39.3% < 50%)"
+2026-12-22_NTP_T3,2026-12-22 17:10,SIGNAL_REJECTED,NTP,T3,54700,[⏸️ SIDEWAY (ĐI NGANG)] Xác suất AI T+3 chưa đạt ngưỡng thực chiến (40.0% < 50%)
+2026-12-22_QNS_T3,2026-12-22 17:10,SIGNAL_REJECTED,QNS,T3,49500,"[⏸️ SIDEWAY (ĐI NGANG)] Xu hướng thị trường chung xấu (BEAR, scale = 0%) | Xác suất AI T+3 chưa đạt ngưỡng thực chiến (38.3% < 50%)"

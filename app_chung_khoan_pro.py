@@ -969,8 +969,10 @@ ____________p3, ok3, lbl3 = None, False, "⛔ AI DISABLED"
 ________else:
 ____________X3_sub = X_lat_full[:, m3.get("sel_idx", list(range(len(AI_FEATURES))))]
 ____________X3_s = m3["sc"].transform(X3_sub)
-____________raw3 = np.array([[0.7 * m3["hgb"].predict_proba(X3_s)[0, 1] + 0.3 * m3["lr"].predict_proba(X3_s)[0, 1]]])
-____________p3 = round(float(np.clip(m3["cal"].predict_proba(raw3)[0, 1] * 100.0, 8.0, 92.0)), 1)
+____________p3_ens = 0.7 * float(m3["hgb"].predict_proba(X3_s).ravel()[-1]) + 0.3 * float(m3["lr"].predict_proba(X3_s).ravel()[-1])
+____________raw3 = np.array([[p3_ens]])
+____________p3_cal = float(m3["cal"].predict_proba(raw3).ravel()[-1])
+____________p3 = round(float(np.clip(p3_cal * 100.0, 8.0, 92.0)), 1)
 ____________ok3 = (m3["status"] == "ACTIVE")
 ____________st3_tag = "" if m3["status"] == "ACTIVE" else f" [{m3['status']}]"
 ____________lbl3 = (f"🔥 {p3:.0f}% T+3" if p3 >= 65.0 else (f"🟢 {p3:.0f}% T+3" if p3 >= 55.0 else f"⚪ {p3:.0f}% T+3")) + st3_tag
@@ -979,8 +981,10 @@ ____________p10, ok10, lbl10 = None, False, "⛔ AI DISABLED"
 ________else:
 ____________X10_sub = X_lat_full[:, m10.get("sel_idx", list(range(len(AI_FEATURES))))]
 ____________X10_s = m10["sc"].transform(X10_sub)
-____________raw10 = np.array([[0.7 * m10["hgb"].predict_proba(X10_s)[0, 1] + 0.3 * m10["lr"].predict_proba(X10_s)[0, 1]]])
-____________p10 = round(float(np.clip(m10["cal"].predict_proba(raw10)[0, 1] * 100.0, 8.0, 92.0)), 1)
+____________p10_ens = 0.7 * float(m10["hgb"].predict_proba(X10_s).ravel()[-1]) + 0.3 * float(m10["lr"].predict_proba(X10_s).ravel()[-1])
+____________raw10 = np.array([[p10_ens]])
+____________p10_cal = float(m10["cal"].predict_proba(raw10).ravel()[-1])
+____________p10 = round(float(np.clip(p10_cal * 100.0, 8.0, 92.0)), 1)
 ____________ok10 = (m10["status"] == "ACTIVE")
 ____________st10_tag = "" if m10["status"] == "ACTIVE" else f" [{m10['status']}]"
 ____________lbl10 = (f"🔥 {p10:.0f}% T+10" if p10 >= 65.0 else (f"🟢 {p10:.0f}% T+10" if p10 >= 55.0 else f"⚪ {p10:.0f}% T+10")) + st10_tag

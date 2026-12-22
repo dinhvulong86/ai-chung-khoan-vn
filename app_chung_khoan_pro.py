@@ -2090,9 +2090,29 @@ ________src_tag = rt_info.get("source", "RT") if rt_info else "API"
 ________nn_txt = f"🟢 +{nn_k:,.0f}k ({src_tag})" if nn_k >= 30 else (f"🔴 {nn_k:,.0f}k ({src_tag})" if nn_k <= -30 else f"⚪ {nn_k:+.0f}k ({src_tag})")
 ________rt_merged = rt_info if rt_info else {"nn_net": nn_net_val, "bid_ask_ratio": 1.0, "volume": 0.0}
 ________sig = evaluate_stock_signals(df_ma, ai_pct_change=ai_pseudo_pct, ai_is_reliable=ai_ok, fund_info=fund_info, min_liq_bil=min_liq_bil, rt_info=rt_merged, beta_val=capm["beta"], market_regime=market_regime, ai_prob_t3=ai_prob_t3, rs_20d=capm["rs_20d"], ai_prob_t10=ai_prob_t10)
+________# Tinh chuoi phien tang gia lien tiep (Win_Streak) tinh den phien moi nhat
+________win_streak = 0
+________for k_i in range(len(df_ma) - 1, 0, -1):
+____________if float(df_ma['close'].iloc[k_i]) > float(df_ma['close'].iloc[k_i - 1]):
+________________win_streak += 1
+____________else:
+________________break
+________if win_streak >= 1:
+____________start_idx_st = max(len(df_ma) - win_streak, 1)
+____________base_p_st = float(df_ma['close'].iloc[start_idx_st - 1])
+____________streak_gain = round(((curr_p - base_p_st) / max(base_p_st, 1.0)) * 100.0, 2)
+____________d_start_st = "/".join(str(df_ma['time'].iloc[start_idx_st]).split("-")[1:][::-1])
+____________d_end_st = "/".join(str(df_ma['time'].iloc[-1]).split("-")[1:][::-1])
+____________streak_range = f"{d_start_st} → {d_end_st}"
+____________streak_lbl = f"🔥 {win_streak}P ({streak_range} | {streak_gain:+.1f}%)" if win_streak >= 3 else f"{win_streak}P ({streak_gain:+.1f}%)"
+________else:
+____________streak_gain = 0.0
+____________streak_range = "-"
+____________streak_lbl = "0P"
 ________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "➖ Chưa"))
 ________return {
 ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
+____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
 ____________"Data_Status": chk_m["status"], "Data_Timestamp": str(df_ma['time'].iloc[-1]),
 ____________"AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
 ____________"Alpha (100đ)": sig["alpha_score"], "Score_Short": sig["score_short"], "Score_Swing": sig["score_swing"],
@@ -2254,6 +2274,7 @@ ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placehol
 ____che_do_loc = cf3.multiselect(
 ________"Bộ lọc trạng thái (Tích chọn nhiều điều kiện):",
 ________[
+____________"🔥 Tăng 3+ phiên liên tiếp",
 ____________"🟢 MUA ĐẸP & Bùng nổ Vol",
 ____________"⚡ SĂN NHỊP HỒI T+3 (Bắt đáy)",
 ____________"⚓ TẠO NỀN ĐÁY (Mua gom giá rẻ)",
@@ -2477,19 +2498,49 @@ ____________________st.write(f"• 🎯 Mục tiêu sóng lớn: **{ptp_w:,.0f}�
 ____________________st.write(f"• 💼 Đi vốn gợi ý: **{sh_w:,} CP** (~{(sh_w * pc)/1e6:,.1f}tr)" if sh_w > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
 ________else:
 ____________st.info("Chưa có cổ phiếu nào vượt qua đầy đủ 9 bước kiểm soát của Master Simulation Engine để nắm giữ trung hạn.")
+________# HANG 3: CO PHIEU TANG 3+ PHIEN LIEN TIEP (KET HOP DU DOAN AI & MASTER GATE DE CHOT)
+________st.markdown("### 🔥 HÀNG 3: CỔ PHIẾU TĂNG 3+ PHIÊN LIÊN TIẾP (Kết hợp Dự đoán AI & Master Simulation Gate)")
+________cond_streak3 = (df_raw["Is_Liquid"] == True) & (df_raw["Win_Streak"] >= 3)
+________df_st3 = df_raw[cond_streak3].sort_values(by=["AI_Prob_T3", "Alpha (100đ)", "Win_Streak"], ascending=[False, False, False]).head(5)
+________if not df_st3.empty:
+____________stcols = st.columns(len(df_st3))
+____________for idx, (_, sr) in enumerate(df_st3.iterrows()):
+________________sym_s3 = str(sr["Mã CP"])
+________________pc_s3, psl_s3, ptp_s3 = float(sr["Giá hiện tại (đ)"]), float(sr["Cắt lỗ (đ)"]), float(sr["Chốt lời (đ)"])
+________________sim_s3 = sim_map_t3.get(sym_s3, {"status": "REJECTED", "scale": 0.0, "expected_return": 0.0, "probabilities": {"tp_first": 0.0}, "rejection_reasons": []})
+________________gate_st3 = sim_s3["status"]
+________________eff_v3 = nav_tab2 * sim_s3["scale"]
+________________sh_s3 = min((int((eff_v3 * 0.02)/max(pc_s3 - psl_s3, 10.0)) // 100) * 100, (int(eff_v3/pc_s3) // 100) * 100) if eff_v3 > 0 else 0
+________________with stcols[idx]:
+____________________hdr_txt = f"**#{idx+1}. {sym_s3} ({sr['Sàn']})** | {sr['Ngành']} [{gate_st3}]\n\nChuỗi tăng: **{sr['Win_Streak']} phiên ({sr['Streak_Range']} | {sr['Streak_Gain']:+.1f}%)**"
+____________________if gate_st3 in ["APPROVED", "WARNING"]:
+________________________st.success(hdr_txt)
+____________________else:
+________________________st.warning(hdr_txt)
+____________________st.write(f"• 🤖 Dự đoán AI: **{sr['AI Xác suất T+3']}** | Alpha: **{sr['Alpha (100đ)']}đ**")
+____________________st.write(f"• 🔮 Mô phỏng T+10: Kỳ vọng **{sim_s3['expected_return']:+.1f}%** | Chạm TP trước: **{sim_s3['probabilities']['tp_first']}%**")
+____________________st.write(f"• Giá TT: **{pc_s3:,.0f}đ** | Cắt lỗ: **<{psl_s3:,.0f}đ** | Chốt lời: **{ptp_s3:,.0f}đ**")
+____________________if gate_st3 in ["APPROVED", "WARNING"] and sh_s3 > 0:
+________________________st.write(f"• ✅ Chốt lệnh gợi ý: **MUA {sh_s3:,} CP** (~{(sh_s3 * pc_s3)/1e6:,.1f}tr)")
+____________________else:
+________________________why_s3 = sim_s3["rejection_reasons"][0] if sim_s3.get("rejection_reasons") else "Đã kéo căng / Chờ chỉnh"
+________________________st.write(f"• ⏳ Chốt AI: **CHỈ GIỮ / CHỜ CHỈNH** *({why_s3})*")
+________else:
+____________st.info("Hiện chưa có cổ phiếu thanh khoản đạt chuẩn nào ghi nhận chuỗi tăng giá từ 3 phiên liên tiếp trở lên.")
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
 ________if min_liq_bil > 0: df_res = df_res[df_res["Is_Liquid"] == True]
 ________if only_good_bt: df_res = df_res[df_res["Is_BT_Good"] == True]
 ________if che_do_loc:
 ____________for dk in che_do_loc:
-________________if "MUA ĐẸP" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
+________________if "Tăng 3+" in dk: df_res = df_res[df_res["Win_Streak"] >= 3]
+________________elif "MUA ĐẸP" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("BÙNG NỔ|MUA ĐẸP")]
 ________________elif "SĂN NHỊP HỒI" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("SĂN NHỊP HỒI")]
 ________________elif "TẠO NỀN ĐÁY" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("TẠO NỀN ĐÁY")]
 ________________elif "ĐỘI LÁI" in dk: df_res = df_res[df_res["Radar Đội Lái"].str.contains("GOM HÀNG|SPRING|ĐẨY GIÁ|THU GOM")]
 ________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Timestamp", "AI_Status_T3", "AI_Status_T10"], errors="ignore")
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Timestamp", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
 ________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_0.csv", mime="text/csv")

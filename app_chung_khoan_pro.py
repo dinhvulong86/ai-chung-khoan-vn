@@ -13,10 +13,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.2-MasterEngine"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.2 - Master Simulation Engine)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.2)")
-st.markdown("Hệ thống V10.0.2: **Master Simulation Engine (Cổng kiểm soát trung tâm duy nhất: APPROVED / WARNING / REJECTED / DATA_UNAVAILABLE chạy trước mọi bộ lọc hiển thị)**.")
+MODEL_VERSION = "V10.0.3-Intelligence"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3 - Market & Stock Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3)")
+st.markdown("Hệ thống V10.0.3: **Market & Stock Intelligence Engine (Tách riêng Macro_Risk_Score & News_Risk_Score thang -100..+100 + Tổ hợp đặc trưng thích ứng Adaptive Pattern Features)**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -532,10 +532,11 @@ ________"nikkei_chg": 0.0, "hsi_chg": 0.0,
 ________"usdvnd": 0.0, "usdvnd_chg": 0.0,
 ________"oil": 0.0, "oil_chg": 0.0,
 ________"gold": 0.0, "gold_chg": 0.0,
+________"macro_risk_score": -100,
 ________"data_status": "DATA_UNAVAILABLE",
-________"stale_sources": [],
+________"stale_sources": list(),
 ________"risk_level": "DATA_UNAVAILABLE",
-________"geo_alerts": [], "vn_alerts": [],
+________"geo_alerts": list(), "vn_alerts": list(),
 ________"summary": "Đang kiểm tra tính toàn vẹn dữ liệu vĩ mô..."
 ____}
 ____tickers = {
@@ -648,30 +649,45 @@ ________reasons.append(f"Dầu Brent biến động mạnh ({macro['oil_chg']:+.
 ____if len(macro["geo_alerts"]) >= 2:
 ________risk_pts += 2
 ________reasons.append(f"Tin địa chính trị nóng ({len(macro['geo_alerts'])} tin)")
+____# Quy doi Macro_Risk_Score ve thang chuan -100 (cuc ky rui ro) den +100 (thuan loi toi da)
+____pos_bonus = 0
+____if macro["dxy"] > 0 and macro["dxy"] < 103.5 and macro["dxy_chg"] <= 0:
+________pos_bonus += 15
+____if macro["usdvnd_chg"] <= 0:
+________pos_bonus += 15
+____if macro["sp500_chg"] >= 0.5:
+________pos_bonus += 15
+____if macro["nikkei_chg"] >= 0.3 and macro["hsi_chg"] >= 0.3:
+________pos_bonus += 10
+____raw_macro_score = 35 + pos_bonus - (risk_pts * 22) - (15 if macro["data_status"] == "DATA_WARNING" else 0)
+____macro["macro_risk_score"] = int(np.clip(raw_macro_score, -100, 100))
 ____warn_suffix = f" [⚠️ {macro['data_status']}: thiếu {5 - aux_cnt} nguồn phụ]" if macro["data_status"] == "DATA_WARNING" else ""
-____if risk_pts >= 3:
+____score_tag = f" [Macro Score: {macro['macro_risk_score']:+d}/100]"
+____if risk_pts >= 3 or macro["macro_risk_score"] <= -40:
 ________macro["risk_level"] = "HIGH_RISK"
-________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons) + warn_suffix
-____elif risk_pts >= 1 or macro["data_status"] == "DATA_WARNING":
+________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons) + score_tag + warn_suffix
+____elif risk_pts >= 1 or macro["data_status"] == "DATA_WARNING" or macro["macro_risk_score"] < 0:
 ________macro["risk_level"] = "CAUTION"
 ________c_txt = " | ".join(reasons) if reasons else "Thiếu một phần dữ liệu phụ trợ quốc tế"
-________macro["summary"] = f"⚠️ VĨ MÔ THẬN TRỌNG: {c_txt}{warn_suffix}"
+________macro["summary"] = f"⚠️ VĨ MÔ THẬN TRỌNG: {c_txt}{score_tag}{warn_suffix}"
 ____else:
 ________macro["risk_level"] = "NORMAL"
-________macro["summary"] = "🟢 VĨ MÔ 3 TẦNG (DATA_OK) ỔN ĐỊNH: Tỷ giá, DXY & tâm lý khu vực tích cực."
+________macro["summary"] = f"🟢 VĨ MÔ 3 TẦNG (DATA_OK) ỔN ĐỊNH{score_tag}: Tỷ giá, DXY & tâm lý khu vực tích cực."
 ____return macro
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_stock_news_sentiment(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
 ____neg_kw = ("khởi tố", "bắt tạm giam", "đình chỉ", "hủy niêm yết", "cảnh báo", "kiểm soát", "lỗ ròng", "thua lỗ", "vi phạm", "phạt", "bán chui", "giải chấp", "call margin", "thanh tra", "vỡ nợ", "phá sản")
 ____pos_kw = ("lãi kỷ lục", "tăng trưởng mạnh", "chia cổ tức", "trúng thầu", "ký hợp đồng", "mua lại cổ phiếu", "nâng hạng", "vượt kế hoạch", "lợi nhuận tăng", "mua ròng")
-____headlines = []
+____headlines = list()
 ____score = 0
+____rss_ok = False
 ____try:
 ________rss_base = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==").decode()
 ________rss_url = f"{rss_base}co+phieu+{sym}+when:5d&hl=vi&gl=VN&ceid=VN:vi"
 ________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
 ________if res.status_code == 200:
+____________rss_ok = True
 ____________root = ET.fromstring(res.text)
 ____________for item in root.findall(".//item")[:8]:
 ________________title = (item.findtext("title") or "").strip()
@@ -694,8 +710,10 @@ ________else:
 ____________record_api_status("News_Stock_RSS", False, f"{sym}: HTTP {res.status_code}")
 ____except Exception as e:
 ________record_api_status("News_Stock_RSS", False, f"{sym}: {str(e)[:80]}")
-____status = "BAD" if score <= -2 else ("GOOD" if score >= 2 else "NEUTRAL")
-____return {"status": status, "score": score, "headlines": headlines}
+____# Quy doi News_Risk_Score ve thang chuan -100 den +100 tach biet voi Macro
+____news_risk_score = int(np.clip(score * 35, -100, 100)) if rss_ok else -15
+____status = "BAD" if (score <= -2 or news_risk_score <= -50) else ("GOOD" if (score >= 2 or news_risk_score >= 50) else "NEUTRAL")
+____return {"status": status, "score": score, "news_risk_score": news_risk_score, "rss_ok": rss_ok, "headlines": headlines}
 def get_vnindex_regime(exchange: str = "HOSE") -> dict:
 ____idx_sym = "HNXINDEX" if exchange.upper() == "HNX" else "VNINDEX"
 ____idx_name = "HNX-INDEX" if idx_sym == "HNXINDEX" else "VN-INDEX"
@@ -758,7 +776,26 @@ ____df_idx['Mkt_MA20'] = df_idx['close'].rolling(20).mean()
 ____df_idx['Mkt_Ret5'] = df_idx['close'].pct_change(5).fillna(0.0) * 100
 ____df_idx['Mkt_Dist_MA20'] = ((df_idx['close'] - df_idx['Mkt_MA20']) / df_idx['Mkt_MA20'].replace(0, np.nan)).fillna(0.0) * 100
 ____return df_idx[['time', 'Mkt_Ret5', 'Mkt_Dist_MA20']]
-AI_FEATURES = ['Ret_1D', 'Dist_MA20_Pct', 'Vol_Ratio', 'RSI', 'MFI', 'ADX', 'Z_Score', 'CMF_Safe', 'Close_Pos', 'Mkt_Ret5', 'Mkt_Dist_MA20', 'RS_5D']
+BASE_AI_FEATURES = ['Ret_1D', 'Dist_MA20_Pct', 'Vol_Ratio', 'RSI', 'MFI', 'ADX', 'Z_Score', 'CMF_Safe', 'Close_Pos', 'Mkt_Ret5', 'Mkt_Dist_MA20', 'RS_5D']
+ADAPTIVE_INTERACTION_FEATURES = ['Flow_RS_Synergy', 'Compression_Edge', 'Absorption_Power', 'Trend_Velocity', 'Regime_Alpha_Spread']
+AI_FEATURES = BASE_AI_FEATURES + ADAPTIVE_INTERACTION_FEATURES
+def extract_adaptive_pattern_features(df_m: pd.DataFrame) -> pd.DataFrame:
+____# Stock Intelligence Engine (V10.0.3): Tao cac to hop dac trung tuong tac phi tuyen de AI tu kham pha quy luat an
+____df_out = df_m.copy()
+____atr_pct = ((df_out['ATR'] / df_out['close'].replace(0, np.nan)) * 100.0).fillna(2.0).clip(lower=0.5)
+____range_20_safe = df_out['Range_20_Pct'].fillna(12.0).clip(lower=1.5)
+____vol_norm = (df_out['Vol_Ratio'].fillna(100.0) / 100.0).clip(0.1, 5.0)
+____# 1. Cong huong dong tien lon & suc manh tuong doi vuot thi truong
+____df_out['Flow_RS_Synergy'] = (df_out['CMF_Safe'] * df_out['RS_5D']).clip(-25.0, 25.0)
+____# 2. Do nen bien dong chat tren nen thanh khoan (phat hien VCP / Gom nen kin)
+____df_out['Compression_Edge'] = ((15.0 / range_20_safe) * np.where(df_out['CMF_Safe'] > 0, 1.0 + df_out['CMF_Safe'], 0.5)).clip(0.0, 10.0)
+____# 3. Luc hap thu cau chu dong: Vi tri dong cua cao kem dot bien khoi luong
+____df_out['Absorption_Power'] = ((df_out['Close_Pos'].fillna(0.5) - 0.5) * 2.0 * vol_norm).clip(-5.0, 5.0)
+____# 4. Van toc xu huong chuan hoa theo bien do bien dong ATR
+____df_out['Trend_Velocity'] = ((df_out['Dist_MA20_Pct'].fillna(0.0) / atr_pct) * (df_out['ADX'].fillna(20.0) / 25.0)).clip(-8.0, 8.0)
+____# 5. Do lech xung luc co phieu so voi do cang cua thi truong chung
+____df_out['Regime_Alpha_Spread'] = (df_out['RS_5D'] - df_out['Mkt_Dist_MA20']).clip(-30.0, 30.0)
+____return df_out
 def _prepare_ai_feature_df(df_clean: pd.DataFrame, exchange: str = "HOSE") -> pd.DataFrame:
 ____df_ctx = get_market_context_series(exchange=exchange, days=max(len(df_clean) + 120, 450))
 ____df_m = pd.merge(df_clean, df_ctx, on='time', how='left')
@@ -767,6 +804,7 @@ ____df_m['Mkt_Dist_MA20'] = df_m['Mkt_Dist_MA20'].fillna(0.0)
 ____df_m['Stock_Ret5'] = df_m['close'].pct_change(5).fillna(0.0) * 100
 ____df_m['RS_5D'] = df_m['Stock_Ret5'] - df_m['Mkt_Ret5']
 ____df_m['CMF_Safe'] = df_m['CMF_20'].fillna(0.0)
+____df_m = extract_adaptive_pattern_features(df_m)
 ____return df_m
 @st.cache_resource(ttl=3600, show_spinner=False)
 def train_global_cross_sectional_ai():
@@ -1571,7 +1609,9 @@ ____d_ts = simulation_input.get("data_timestamp", None)
 ____mkt_stat = simulation_input.get("market_status", "DATA_UNAVAILABLE")
 ____mkt_scale = float(simulation_input.get("market_scale", 0.0))
 ____mac_stat = simulation_input.get("macro_status", "DATA_UNAVAILABLE")
+____mac_score = int(simulation_input.get("macro_risk_score", -50))
 ____news_stat = simulation_input.get("news_status", "NEUTRAL")
+____news_score = int(simulation_input.get("news_risk_score", 0))
 ____ai_st3 = simulation_input.get("ai_status_t3", "DISABLED")
 ____ai_st10 = simulation_input.get("ai_status_t10", "DISABLED")
 ____pred = simulation_input.get("prediction", {})
@@ -1590,14 +1630,16 @@ ____if mkt_stat in ["DATA_UNAVAILABLE", "CRASH"]:
 ________rejections.append(f"Thị trường chung ở trạng thái {mkt_stat} (Khóa giao dịch)")
 ____elif mkt_scale <= 0.0 and not is_reb:
 ________rejections.append(f"Xu hướng thị trường chung xấu ({mkt_stat}, scale = 0%)")
-____# Buoc 4: Kiem tra Macro Risk
-____if mac_stat in ["DATA_UNAVAILABLE", "HIGH_RISK"] and mkt_stat != "BULL":
-________rejections.append(f"Rủi ro vĩ mô 3 tầng ở mức {mac_stat}")
-____elif mac_stat == "CAUTION":
-________risk_flags.append("Vĩ mô thận trọng (Giới hạn tối đa 50% NAV)")
-____# Buoc 5: Kiem tra News Risk
-____if news_stat == "BAD":
-________rejections.append("Doanh nghiệp dính tin tức tiêu cực trong 5 ngày qua")
+____# Buoc 4: Kiem tra Macro Risk (Ket hop trang thai & Macro_Risk_Score -100..+100)
+____if (mac_stat in ["DATA_UNAVAILABLE", "HIGH_RISK"] or mac_score <= -40) and mkt_stat != "BULL":
+________rejections.append(f"Rủi ro vĩ mô 3 tầng cao ({mac_stat} | Macro Score: {mac_score:+d}/100)")
+____elif mac_stat == "CAUTION" or mac_score < 0:
+________risk_flags.append(f"Vĩ mô thận trọng (Macro Score: {mac_score:+d}/100 — Giới hạn tối đa 50% NAV)")
+____# Buoc 5: Kiem tra News Risk (Tach biet News_Risk_Score -100..+100)
+____if news_stat == "BAD" or news_score <= -50:
+________rejections.append(f"Rủi ro tin tức doanh nghiệp tiêu cực (News Score: {news_score:+d}/100)")
+____elif news_score < 0:
+________risk_flags.append(f"Tin tức doanh nghiệp cần lưu ý (News Score: {news_score:+d}/100)")
 ____# Buoc 6: Kiem tra trang thai mo hinh AI (Khong bao gio chap nhan DISABLED/ERROR)
 ____target_ai_st = ai_st3 if horizon == "T3" else ai_st10
 ____if target_ai_st in ["DISABLED", "ERROR"]:
@@ -1734,7 +1776,9 @@ ________"data_timestamp": str(df_clean['time'].iloc[-1]),
 ________"market_status": vn_regime["status"],
 ________"market_scale": vn_regime["scale"],
 ________"macro_status": macro_info["risk_level"],
+________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________"news_status": news_info["status"],
+________"news_risk_score": news_info.get("news_risk_score", 0),
 ________"ai_status_t3": ai_res.get("status3", "DISABLED"),
 ________"ai_status_t10": ai_res.get("status10", "DISABLED"),
 ________"prediction": {"p3": ai_res["p3"], "p10": ai_res["p10"]},
@@ -2098,7 +2142,9 @@ ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],
 ________________"market_scale": cp_ex["scale"],
 ________________"macro_status": macro_info["risk_level"],
+________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________________"news_status": n_chk["status"],
+________________"news_risk_score": n_chk.get("news_risk_score", 0),
 ________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
 ________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
 ________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},

@@ -13,10 +13,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.3b-ActiveSetupAI"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3b - Active Setup & Analog History)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3b)")
-st.markdown("Nâng cấp V10.0.3b: **Huấn luyện AI có điều kiện dòng tiền (tăng độ nhạy săn cổ phiếu tăng giá) + Bảng đối chiếu lịch sử tín hiệu tương tự trên từng mã ở Tab 1**.")
+MODEL_VERSION = "V10.0.1-DataIntegrity"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.1 - Data Integrity Engine)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.1)")
+st.markdown("Mốc nghiệm thu V10.0.1: **Data Integrity Engine (Chuẩn hóa 3 trạng thái DATA_OK / DATA_WARNING / DATA_UNAVAILABLE, giám sát tuổi dữ liệu & loại bỏ lỗi im lặng)**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -375,19 +375,24 @@ ____return df
 def get_stock_data_checked(symbol: str, days: int = 550, min_bars: int = 55) -> dict:
 ____df = get_stock_data(symbol, days=days)
 ____if df.empty:
-________return {"df": df, "status": "UNTRUSTED", "reason": f"Không có dữ liệu lịch sử cho {symbol}", "last_time": None, "bars": 0}
+________return {"df": df, "status": "DATA_UNAVAILABLE", "legacy_status": "UNTRUSTED", "reason": f"Không có dữ liệu lịch sử cho {symbol}", "last_time": None, "age_days": 999, "bars": 0}
 ____last_t = str(df['time'].iloc[-1])
-____now_vn = datetime.utcnow() + timedelta(hours=7)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
 ____try:
 ________dt_last = datetime.strptime(last_t, "%Y-%m-%d")
-________age_days = (now_vn - dt_last).days
-____except Exception:
-________age_days = 99
+________age_days = max((now_vn.date() - dt_last.date()).days, 0)
+____except Exception as e:
+________record_api_status("Data_Integrity", False, f"{symbol} sai định dạng ngày {last_t}: {e}")
+________return {"df": df, "status": "DATA_UNAVAILABLE", "legacy_status": "UNTRUSTED", "reason": f"Sai định dạng thời gian phiên cuối ({last_t})", "last_time": last_t, "age_days": 999, "bars": len(df)}
 ____if len(df) < min_bars:
-________return {"df": df, "status": "UNTRUSTED", "reason": f"Thiếu số phiên tối thiểu ({len(df)}/{min_bars} phiên)", "last_time": last_t, "bars": len(df)}
+________return {"df": df, "status": "DATA_UNAVAILABLE", "legacy_status": "UNTRUSTED", "reason": f"Thiếu số phiên tối thiểu ({len(df)}/{min_bars} phiên)", "last_time": last_t, "age_days": age_days, "bars": len(df)}
+____invalid_ohlc = int(((df['close'] <= 0) | (df['high'] < df['low']) | (df['volume'] < 0)).sum())
+____if invalid_ohlc > 0:
+________record_api_status("Data_Integrity", False, f"{symbol} có {invalid_ohlc} nến OHLCV bất thường")
+________return {"df": df, "status": "DATA_UNAVAILABLE", "legacy_status": "UNTRUSTED", "reason": f"Phát hiện {invalid_ohlc} phiên lỗi cấu trúc giá/khối lượng", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 ____if age_days > 5:
-________return {"df": df, "status": "DEGRADED", "reason": f"Dữ liệu lịch sử trễ {age_days} ngày (Phiên cuối: {last_t})", "last_time": last_t, "bars": len(df)}
-____return {"df": df, "status": "TRUSTED", "reason": "OK", "last_time": last_t, "bars": len(df)}
+________return {"df": df, "status": "DATA_WARNING", "legacy_status": "DEGRADED", "reason": f"Dữ liệu lịch sử trễ {age_days} ngày (Phiên cuối: {last_t})", "last_time": last_t, "age_days": age_days, "bars": len(df)}
+____return {"df": df, "status": "DATA_OK", "legacy_status": "TRUSTED", "reason": "OK", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 def get_intraday_vol_multiplier() -> float:
 ____#Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)
 ____now_vn = datetime.utcnow() + timedelta(hours=7)
@@ -448,7 +453,7 @@ UPCOM_KNOWN = {'AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH'
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
 ____default_ex = "HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else "HOSE")
-____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": default_ex}
+____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": default_ex, "fund_status": "DATA_WARNING"}
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
 ________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
@@ -459,8 +464,12 @@ ____________if latest.get("priceToEarning") is not None: res["pe"] = round(float
 ____________if latest.get("priceToBook") is not None: res["pb"] = round(float(latest["priceToBook"]), 2)
 ____________if latest.get("debtOnEquity") is not None: res["de"] = round(float(latest["debtOnEquity"]), 2)
 ____________if latest.get("currentPayment") is not None: res["cr"] = round(float(latest["currentPayment"]), 2)
-____except Exception:
-________pass
+____________res["fund_status"] = "DATA_OK"
+____________record_api_status("Fundamental_TCBS", True)
+________else:
+____________record_api_status("Fundamental_TCBS", False, f"{sym}: Danh sách chỉ số cơ bản trống")
+____except Exception as e:
+________record_api_status("Fundamental_TCBS", False, f"{sym}: {str(e)[:80]}")
 ____try:
 ________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
 ________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
@@ -469,8 +478,11 @@ ________if items and isinstance(items, list):
 ____________fl = str(items[0].get("floor", "")).upper()
 ____________if fl in ["HOSE", "HNX", "UPCOM"]:
 ________________res["exchange"] = fl
-____except Exception:
-________pass
+____________record_api_status("Exchange_VNDirect", True)
+________else:
+____________record_api_status("Exchange_VNDirect", False, f"{sym}: Không tìm thấy thông tin sàn")
+____except Exception as e:
+________record_api_status("Exchange_VNDirect", False, f"{sym}: {str(e)[:80]}")
 ____return res
 @st.cache_data(ttl=600, show_spinner=False)
 def get_foreign_flow_api(symbol: str) -> float:
@@ -482,9 +494,11 @@ ________items = res.get("data", [])
 ________if items and isinstance(items, list):
 ____________buy_v = float(items[0].get("foreignBuyVolume") or 0)
 ____________sell_v = float(items[0].get("foreignSellVolume") or 0)
+____________record_api_status("ForeignFlow_TCBS", True)
 ____________return buy_v - sell_v
-____except Exception:
-________pass
+________record_api_status("ForeignFlow_TCBS", False, f"{sym}: Dữ liệu khối ngoại trống")
+____except Exception as e:
+________record_api_status("ForeignFlow_TCBS", False, f"{sym}: {str(e)[:80]}")
 ____return 0.0
 @st.cache_data(ttl=3600, show_spinner=False)
 def calculate_capm_metrics(df_stock: pd.DataFrame, exchange: str = "HOSE") -> dict:
@@ -518,9 +532,11 @@ ________"nikkei_chg": 0.0, "hsi_chg": 0.0,
 ________"usdvnd": 0.0, "usdvnd_chg": 0.0,
 ________"oil": 0.0, "oil_chg": 0.0,
 ________"gold": 0.0, "gold_chg": 0.0,
-________"risk_level": "NORMAL",
+________"data_status": "DATA_UNAVAILABLE",
+________"stale_sources": [],
+________"risk_level": "DATA_UNAVAILABLE",
 ________"geo_alerts": [], "vn_alerts": [],
-________"summary": "Vĩ mô 3 tầng ổn định"
+________"summary": "Đang kiểm tra tính toàn vẹn dữ liệu vĩ mô..."
 ____}
 ____tickers = {
 ________"dxy": "DX-Y.NYB", "sp500": "^GSPC",
@@ -528,22 +544,41 @@ ________"nikkei": "^N225", "hsi": "^HSI",
 ________"usdvnd": "VND=X",
 ________"oil": "BZ=F", "gold": "GC=F"
 ____}
+____now_utc = datetime.now(timezone.utc)
+____fresh_map = {}
 ____for k, tk in tickers.items():
 ________try:
-____________df_m = yf.download(tk, period="5d", progress=False)
+____________df_m = yf.download(tk, period="7d", progress=False)
 ____________if df_m is not None and len(df_m) >= 2:
 ________________if isinstance(df_m.columns, pd.MultiIndex):
 ____________________df_m.columns = df_m.columns.get_level_values(0)
+________________last_dt = pd.to_datetime(df_m.index[-1]).tz_localize(None)
+________________age_days = max((now_utc.replace(tzinfo=None).date() - last_dt.date()).days, 0)
+________________if age_days > 5:
+____________________macro["stale_sources"].append(f"{k.upper()} (trễ {age_days}N)")
+____________________fresh_map[k] = False
+____________________record_api_status(f"Macro_{k.upper()}", False, f"Dữ liệu quá hạn {age_days} ngày ({last_dt.strftime('%Y-%m-%d')})")
+____________________continue
 ________________c_now = float(df_m["Close"].iloc[-1])
 ________________c_prev = float(df_m["Close"].iloc[-2])
-________________chg = ((c_now - c_prev) / max(c_prev, 1e-6)) * 100.0
+________________if c_now <= 0 or c_prev <= 0:
+____________________fresh_map[k] = False
+____________________record_api_status(f"Macro_{k.upper()}", False, "Giá đóng cửa <= 0")
+____________________continue
+________________chg = ((c_now - c_prev) / c_prev) * 100.0
 ________________if k in ("dxy", "oil", "gold"):
 ____________________macro[k] = round(c_now, 2)
 ________________elif k == "usdvnd":
 ____________________macro[k] = round(c_now, 0)
 ________________macro[f"{k}_chg"] = round(chg, 2)
-________except Exception:
-____________pass
+________________fresh_map[k] = True
+________________record_api_status(f"Macro_{k.upper()}", True)
+____________else:
+________________fresh_map[k] = False
+________________record_api_status(f"Macro_{k.upper()}", False, "Thiếu nến lịch sử (< 2 phiên)")
+________except Exception as e:
+____________fresh_map[k] = False
+____________record_api_status(f"Macro_{k.upper()}", False, str(e)[:80])
 ____geo_keywords_neg = ("chiến tranh", "xung đột", "tên lửa", "trừng phạt", "thuế quan", "suy thoái", "fed tăng lãi suất", "vỡ nợ", "khủng hoảng", "bán tháo", "thiên tai", "bão lớn")
 ____try:
 ________rss_world = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL2hlYWRsaW5lcy9zZWN0aW9uL3RvcGljL1dPUkxEP2hsPXZpJmdsPVZOJmNlaWQ9Vk46dmk=").decode()
@@ -559,8 +594,11 @@ ____________________if clean_t not in macro["geo_alerts"]:
 ________________________macro["geo_alerts"].append(clean_t)
 ________________if len(macro["geo_alerts"]) >= 3:
 ____________________break
-____except Exception:
-________pass
+____________record_api_status("RSS_World_News", True)
+________else:
+____________record_api_status("RSS_World_News", False, f"HTTP {res_w.status_code}")
+____except Exception as e:
+________record_api_status("RSS_World_News", False, str(e)[:80])
 ____vn_keywords_watch = ("ngân hàng nhà nước", "nhnn", "lãi suất", "tỷ giá", "tín phiếu", "omo", "tín dụng", "trái phiếu", "đầu tư công", "chứng khoán", "ủy ban chứng khoán", "nâng hạng", "bán ròng", "giải chấp")
 ____try:
 ________rss_vn = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL2hlYWRsaW5lcy9zZWN0aW9uL3RvcGljL0JVU0lORVNTP2hsPXZpJmdsPVZOJmNlaWQ9Vk46dmk=").decode()
@@ -576,13 +614,20 @@ ____________________if clean_t not in macro["vn_alerts"]:
 ________________________macro["vn_alerts"].append(clean_t)
 ________________if len(macro["vn_alerts"]) >= 3:
 ____________________break
-____except Exception:
-________pass
-____valid_cnt = sum(1 for k in ("dxy", "usdvnd", "oil", "gold") if macro[k] > 0)
-____if valid_cnt < 2:
+____________record_api_status("RSS_VN_Business", True)
+________else:
+____________record_api_status("RSS_VN_Business", False, f"HTTP {res_v.status_code}")
+____except Exception as e:
+________record_api_status("RSS_VN_Business", False, str(e)[:80])
+____core_ok = fresh_map.get("usdvnd", False) and fresh_map.get("dxy", False)
+____aux_cnt = sum(1 for k in ("sp500", "nikkei", "hsi", "oil", "gold") if fresh_map.get(k, False))
+____if not core_ok or aux_cnt < 2:
+________macro["data_status"] = "DATA_UNAVAILABLE"
 ________macro["risk_level"] = "DATA_UNAVAILABLE"
-________macro["summary"] = "⚠️ THIẾU DỮ LIỆU VĨ MÔ (DATA_UNAVAILABLE): Không đủ nguồn kiểm chứng tỷ giá & thị trường quốc tế — Tạm khóa giải ngân mới!"
+________miss_note = f" | Nguồn trễ/lỗi: {', '.join(macro['stale_sources'])}" if macro["stale_sources"] else ""
+________macro["summary"] = f"⛔ DATA_UNAVAILABLE (Vĩ mô): Thiếu nguồn thiết yếu USD/VND hoặc DXY{miss_note} — Khóa giải ngân mới!"
 ________return macro
+____macro["data_status"] = "DATA_WARNING" if (aux_cnt < 4 or len(macro["stale_sources"]) > 0) else "DATA_OK"
 ____risk_pts = 0
 ____reasons = []
 ____if macro["dxy"] >= 106.0 or macro["dxy_chg"] >= 0.75:
@@ -603,15 +648,17 @@ ________reasons.append(f"Dầu Brent biến động mạnh ({macro['oil_chg']:+.
 ____if len(macro["geo_alerts"]) >= 2:
 ________risk_pts += 2
 ________reasons.append(f"Tin địa chính trị nóng ({len(macro['geo_alerts'])} tin)")
+____warn_suffix = f" [⚠️ {macro['data_status']}: thiếu {5 - aux_cnt} nguồn phụ]" if macro["data_status"] == "DATA_WARNING" else ""
 ____if risk_pts >= 3:
 ________macro["risk_level"] = "HIGH_RISK"
-________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons)
-____elif risk_pts >= 1:
+________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons) + warn_suffix
+____elif risk_pts >= 1 or macro["data_status"] == "DATA_WARNING":
 ________macro["risk_level"] = "CAUTION"
-________macro["summary"] = "⚠️ VĨ MÔ THẬN TRỌNG: " + " | ".join(reasons)
+________c_txt = " | ".join(reasons) if reasons else "Thiếu một phần dữ liệu phụ trợ quốc tế"
+________macro["summary"] = f"⚠️ VĨ MÔ THẬN TRỌNG: {c_txt}{warn_suffix}"
 ____else:
 ________macro["risk_level"] = "NORMAL"
-________macro["summary"] = "🟢 VĨ MÔ 3 TẦNG (MỸ – CHÂU Á – VN) ỔN ĐỊNH: Tỷ giá & tâm lý khu vực tích cực."
+________macro["summary"] = "🟢 VĨ MÔ 3 TẦNG (DATA_OK) ỔN ĐỊNH: Tỷ giá, DXY & tâm lý khu vực tích cực."
 ____return macro
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_stock_news_sentiment(symbol: str) -> dict:
@@ -642,8 +689,11 @@ ________________else:
 ____________________headlines.append(f"⚪ {clean_t}")
 ________________if len(headlines) >= 4:
 ____________________break
-____except Exception:
-________pass
+____________record_api_status("News_Stock_RSS", True)
+________else:
+____________record_api_status("News_Stock_RSS", False, f"{sym}: HTTP {res.status_code}")
+____except Exception as e:
+________record_api_status("News_Stock_RSS", False, f"{sym}: {str(e)[:80]}")
 ____status = "BAD" if score <= -2 else ("GOOD" if score >= 2 else "NEUTRAL")
 ____return {"status": status, "score": score, "headlines": headlines}
 def get_vnindex_regime(exchange: str = "HOSE") -> dict:
@@ -652,15 +702,15 @@ ____idx_name = "HNX-INDEX" if idx_sym == "HNXINDEX" else "VN-INDEX"
 ____try:
 ________chk = get_stock_data_checked(idx_sym, days=350, min_bars=55)
 ________df_vn = chk["df"]
-________if chk["status"] == "UNTRUSTED" or df_vn.empty:
+________if chk["status"] == "DATA_UNAVAILABLE" or df_vn.empty:
 ____________record_api_status(f"Index_{idx_sym}", False, chk["reason"])
-____________return {"status": "DATA_UNAVAILABLE", "data_status": "UNTRUSTED", "label": f"⛔ {idx_name}: THIẾU DỮ LIỆU CHỈ SỐ", "desc": f"Khóa giải ngân mới (scale = 0%) do không xác minh được {idx_name}: {chk['reason']}", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
+____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: DATA_UNAVAILABLE", "desc": f"Fail-Closed (scale = 0%): Không xác minh được {idx_name} — {chk['reason']}", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
 ________df_vn, _ = merge_realtime_iboard(df_vn, idx_sym, get_auto_realtime_iboard())
 ________df_vn = add_technical_indicators(df_vn).dropna()
 ________if len(df_vn) < 25:
-____________record_api_status(f"Index_{idx_sym}", False, "Thiếu nến sau khi tính chỉ báo")
-____________return {"status": "DATA_UNAVAILABLE", "data_status": "UNTRUSTED", "label": f"⛔ {idx_name}: LỖI CHỈ BÁO CHỈ SỐ", "desc": "Khóa giải ngân mới (scale = 0%) do thiếu dữ liệu chỉ báo thị trường.", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
-________record_api_status(f"Index_{idx_sym}", True)
+___________record_api_status(f"Index{idx_sym}", False, "Thiếu nến sau khi tính chỉ báo")
+____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI CHỈ BÁO CHỈ SỐ", "desc": "Fail-Closed (scale = 0%): Thiếu dữ liệu chỉ báo thị trường.", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
+_______record_api_status(f"Index{idx_sym}", True)
 ________last = df_vn.iloc[-1]
 ________vn_close = float(last['close'])
 ________vn_ma20 = float(last['MA20'])
@@ -669,19 +719,20 @@ ________vn_adx = float(last['ADX'])
 ________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
 ________vn_prev_close = float(df_vn['close'].iloc[-2])
 ________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
+________scale_cap = 0.5 if chk["status"] == "DATA_WARNING" else 1.0
 ________if vn_chg_pct <= -1.5:
-____________return {"status": "CRASH", "data_status": chk["status"], "label": f"🚨 BÃO THỊ TRƯỜNG: {idx_name} GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Tự động khóa toàn bộ điểm mua mới, ưu tiên quản trị danh mục & giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "CRASH", "data_status": chk["status"], "label": f"🚨 BÃO THỊ TRƯỜNG: {idx_name} GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Khóa toàn bộ điểm mua mới (scale = 0%), ưu tiên giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
-____________return {"status": "BULL", "data_status": chk["status"], "label": f"🟢 LA BÀN {idx_name}: UPTREND THUẬN LỢI ({vn_close:,.2f} điểm | Trên MA20 & ST Xanh)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout, cho phép đi 100% vốn.", "scale": 1.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "BULL", "data_status": chk["status"], "label": f"🟢 LA BÀN {idx_name} [{chk['status']}]: UPTREND ({vn_close:,.2f} điểm)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout.", "scale": min(1.0, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________elif vn_st == -1 and vn_close < vn_ma20:
 ____________if vn_chg_pct >= 0.5:
-________________return {"status": "REBOUND", "data_status": chk["status"], "label": f"🟠 LA BÀN {idx_name}: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}% dưới MA20)", "desc": "Thị trường hồi phục ngắn hạn trong xu hướng giảm — Chỉ thăm dò tỷ trọng nhỏ 25% vốn ở các mã khỏe vượt trội (RS > 0), ưu tiên đánh nhanh T+2,5.", "scale": 0.25, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
-____________return {"status": "BEAR", "data_status": chk["status"], "label": f"🔴 LA BÀN {idx_name}: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20 & ST Đỏ)", "desc": "Thị trường chung điều chỉnh — Hạn chế mở mua mới, ưu tiên bảo toàn vốn.", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+________________return {"status": "REBOUND", "data_status": chk["status"], "label": f"🟠 LA BÀN {idx_name} [{chk['status']}]: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}%)", "desc": "Nhịp hồi trong xu hướng giảm — Chỉ thăm dò tối đa 25% vốn ở các mã RS > 0.", "scale": min(0.25, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "BEAR", "data_status": chk["status"], "label": f"🔴 LA BÀN {idx_name} [{chk['status']}]: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20)", "desc": "Thị trường điều chỉnh — Khóa mở mua mới thông thường (scale = 0%).", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________else:
-____________return {"status": "SIDEWAY", "data_status": chk["status"], "label": f"🟡 LA BÀN {idx_name}: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên điểm mua Pullback sát hỗ trợ & Khối ngoại gom ròng.", "scale": 0.5, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "SIDEWAY", "data_status": chk["status"], "label": f"🟡 LA BÀN {idx_name} [{chk['status']}]: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên Pullback sát hỗ trợ.", "scale": min(0.5, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ____except Exception as e:
-________record_api_status(f"Index_{idx_sym}", False, str(e))
-________return {"status": "DATA_UNAVAILABLE", "data_status": "UNTRUSTED", "label": f"⛔ {idx_name}: LỖI KẾT NỐI DỮ LIỆU", "desc": f"Khóa giải ngân mới (scale = 0%) do lỗi tải dữ liệu chỉ số: {e}", "scale": 0.0, "mkt_ret": 0.0, "last_time": None}
+_______record_api_status(f"Index{idx_sym}", False, str(e)[:80])
+________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI KẾT NỐI DỮ LIỆU", "desc": f"Fail-Closed (scale = 0%): Lỗi tải dữ liệu chỉ số — {e}", "scale": 0.0, "mkt_ret": 0.0, "last_time": None}
 @st.cache_data(ttl=600, show_spinner=False)
 def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:
 ____# Lay chuoi boi canh chi so dung san (VNINDEX cho HOSE, HNXINDEX cho HNX, to hop cho UPCOM)
@@ -1530,10 +1581,10 @@ ____horizon = simulation_input.get("horizon", "T3")
 ____is_reb = bool(simulation_input.get("is_t3_rebound", False))
 ____rejections, risk_flags = [], []
 ____# Buoc 1 & 2: Kiem tra chat luong & tuoi du lieu
-____if d_stat == "UNTRUSTED":
-________rejections.append("Dữ liệu lịch sử không đáng tin cậy (UNTRUSTED)")
-____elif d_stat == "DEGRADED":
-________risk_flags.append("Dữ liệu lịch sử có độ trễ (DEGRADED)")
+____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"]:
+________rejections.append("Dữ liệu lịch sử không đáng tin cậy (DATA_UNAVAILABLE)")
+____elif d_stat in ["DATA_WARNING", "DEGRADED"]:
+________risk_flags.append("Dữ liệu lịch sử có độ trễ hoặc thiếu trường phụ (DATA_WARNING)")
 ____# Buoc 3: Kiem tra trang thai thi truong
 ____if mkt_stat in ["DATA_UNAVAILABLE", "CRASH"]:
 ________rejections.append(f"Thị trường chung ở trạng thái {mkt_stat} (Khóa giao dịch)")
@@ -1582,7 +1633,7 @@ ____else:
 ________scale = 0.25 if (mkt_scale <= 0.0 and is_reb) else mkt_scale
 ________if mac_stat == "CAUTION":
 ____________scale = min(scale, 0.5)
-________if target_ai_st == "WARNING" or d_stat == "DEGRADED":
+________if target_ai_st == "WARNING" or d_stat in ["DATA_WARNING", "DEGRADED"]:
 ____________scale = min(scale, 0.5)
 ________status = "ACCEPTED" if scale >= 1.0 else "REDUCED"
 ________scenario = "BULLISH" if (sim_mc["tp_first_prob"] >= 45.0 and sim_mc["expected_ret_10d"] > 0) else "NEUTRAL"
@@ -1647,7 +1698,7 @@ ____return {"rows": rows, "win_3d": w3, "avg_3d": a3, "win_10d": w10, "avg_10d":
 def analyze_one_stock(symbol: str, days_history: int, epochs: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
 ____chk_data = get_stock_data_checked(symbol, days=days_history, min_bars=120)
 ____df = chk_data["df"]
-____if chk_data["status"] == "UNTRUSTED" or df.empty:
+____if chk_data["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or df.empty:
 ________st.error(f"⛔ Từ chối phân tích {symbol}: {chk_data['reason']}")
 ________return
 ____df, rt_info = merge_realtime_iboard(df, symbol, iboard_data)
@@ -1765,7 +1816,7 @@ def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = No
 ____try:
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
-________if chk_m["status"] == "UNTRUSTED" or len(df_ma) < 60: return None
+________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 60: return None
 ________df_ma, rt_info = merge_realtime_iboard(df_ma, ma, iboard_data)
 ________df_ma = add_technical_indicators(df_ma).dropna()
 ________if len(df_ma) < 45: return None

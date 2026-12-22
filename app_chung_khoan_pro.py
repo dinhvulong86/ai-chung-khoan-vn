@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.7-EventLedger"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.7 - Paper Trading & Event Ledger)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.7)")
-st.markdown("Mốc nghiệm thu V10.0.7: **Execution Simulator + Paper Trading + Event Ledger trên GitHub (Kiểm soát sức mua tiền mặt, vòng đời OPEN/CLOSED & đồng bộ nhật ký đối chứng SYNCED)**.")
+MODEL_VERSION = "V10.0.0-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.0 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.0)")
+st.markdown("Phiên bản hoàn chỉnh **V10.0.0 – Institutional Intelligence**: **Data Integrity • Master Simulation Gate • Adaptive Pattern AI • Validation Engine • Conservative Backtest 500P • Portfolio Risk & Event Ledger**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -1740,6 +1740,43 @@ ________"sl_first_prob": round((sl_first / n_paths) * 100.0, 1),
 ________"expected_ret_10d": exp_ret,
 ________"uncertainty": unc_lvl
 ____}
+def evaluate_portfolio_risk(symbol: str, nav_total: float) -> dict:
+____# Portfolio Risk Engine (V10.0.8): Kiem soat tong rui ro mo (Total Open Risk) & tap trung nganh tu So cai Tab 3
+____sym = symbol.upper().strip()
+____sec_target = get_stock_sector(sym)
+____records = st.session_state.get("nhat_ky_lenh", list())
+____nav_safe = max(float(nav_total), 1000000.0)
+____open_risk_vnd = 0.0
+____sector_val_vnd = 0.0
+____open_syms = list()
+____for r in records:
+________mc = str(r.get("Mã CP", "")).upper().strip()
+________gv = float(r.get("Giá vào (đ)", 0) or 0)
+________sh = int(r.get("Khối lượng", 0) or 0)
+________gdt = float(r.get("Giá đóng tay (đ)", 0) or 0)
+________if not mc or gv <= 0 or sh <= 0 or gdt > 0 or str(r.get("Vòng đời", "OPEN")) == "CLOSED":
+____________continue
+________sl = float(r.get("Cắt lỗ (đ)", gv * 0.93) or (gv * 0.93))
+________pos_val = gv * sh
+________pos_risk = max(gv - sl, 0.0) * sh
+________open_risk_vnd += pos_risk
+________open_syms.append(mc)
+________if get_stock_sector(mc) == sec_target:
+____________sector_val_vnd += pos_val
+____open_risk_pct = round((open_risk_vnd / nav_safe) * 100.0, 2)
+____sector_pct = round((sector_val_vnd / nav_safe) * 100.0, 1)
+____already_held = (sym in open_syms)
+____flags = list()
+____scale_cap = 1.0
+____if open_risk_pct >= 6.0:
+________flags.append(f"Tổng rủi ro danh mục đang mở cao ({open_risk_pct:.1f}% >= 6.0% NAV) — Hạ quy mô giải ngân mới")
+________scale_cap = min(scale_cap, 0.5)
+____if sec_target != "Khác" and sector_pct >= 35.0:
+________flags.append(f"Tỷ trọng ngành {sec_target} trong danh mục đã đạt {sector_pct:.0f}% NAV — Tránh tập trung quá mức")
+________scale_cap = min(scale_cap, 0.5)
+____if already_held:
+________flags.append(f"Mã {sym} đã có vị thế đang mở trong Sổ cái Tab 3 — Chỉ gia tăng khi có lãi đệm")
+____return {"open_risk_pct": open_risk_pct, "sector_pct": sector_pct, "already_held": already_held, "scale_cap": scale_cap, "flags": flags, "open_count": len(open_syms)}
 def run_master_simulation(simulation_input: dict) -> dict:
 ____# Cong kiem soat 9 buoc duy nhat cho toan bo he thong (V10.0.2 Standard)
 ____sym = simulation_input.get("symbol", "")
@@ -1820,6 +1857,12 @@ ________if mac_stat == "CAUTION":
 ____________scale = min(scale, 0.5)
 ________if target_ai_st == "WARNING" or d_stat in ["DATA_WARNING", "DEGRADED"]:
 ____________scale = min(scale, 0.5)
+________port_risk = simulation_input.get("portfolio_risk")
+________if isinstance(port_risk, dict):
+____________scale = min(scale, float(port_risk.get("scale_cap", 1.0)))
+____________for pf in port_risk.get("flags", list()):
+________________if pf not in risk_flags:
+____________________risk_flags.append(pf)
 ________status = "APPROVED" if (scale >= 1.0 and not risk_flags) else "WARNING"
 ________scenario = "BULLISH" if (sim_mc["tp_first_prob"] >= 45.0 and sim_mc["expected_ret_10d"] > 0) else "NEUTRAL"
 ____return {
@@ -1924,6 +1967,7 @@ ________"prediction": {"p3": ai_res["p3"], "p10": ai_res["p10"]},
 ________"risk_metrics": {"curr_p": current_price, "atr_val": float(df_clean['ATR'].iloc[-1]), "sl_p": gia_cat_lo, "tp_p": gia_chot_loi, "rr_ratio": sig["rr_ratio"]},
 ________"horizon": "T3",
 ________"is_t3_rebound": sig.get("is_t3_rebound", False),
+________"portfolio_risk": evaluate_portfolio_risk(symbol, nav_von),
 ________"model_version": MODEL_VERSION
 ____})
 ____effective_nav = nav_von * (sim_res["scale"] if is_buy_sig else 0.0)
@@ -1990,7 +2034,8 @@ ____p2.success(f"Mục tiêu Chốt lời:\n\n**{gia_chot_loi:,.0f} đ ({((gia_c
 ____p3.error(f"Mốc Cắt lỗ chuẩn:\n\n**Thủng {gia_cat_lo:,.0f} đ ({((gia_cat_lo-current_price)/current_price)*100:+.1f}%)**")
 ____p4.warning(f"Khối lượng đi vốn ({risk_pct}% rủi ro):\n\n{recommended_shares:,} CP (~{(recommended_shares*current_price)/1e6:,.1f} triệu đ)")
 ____if effective_nav == 0:
-________st.error("🚨 MASTER GATE: Thị trường đang ở trạng thái rủi ro cao (scale = 0%) — Hệ thống tự động khóa giải ngân mới để bảo toàn vốn!")
+________block_why = " • ".join(sim_res["rejection_reasons"]) if sim_res["rejection_reasons"] else f"Chưa kích hoạt tín hiệu mua mới ({sig['trang_thai']})"
+________st.error(f"🚨 MASTER GATE (0 CP): Không giải ngân mới — {block_why}")
 ____st.markdown(f"#### 📊 AI Kiểm Chứng & Backtest Bảo Thủ {bt.get('bars_used', 500)} Phiên (Ưu tiên SL trước TP • Phí/Thuế 0.60% • Chặn mua trần {bt.get('blocked_ceil', 0)} lần • Trễ thoát sàn {bt.get('locked_floor', 0)} phiên):")
 ____b1, b2, b3, b4, b5, b6 = st.columns(6)
 ____b1.metric("Số lệnh / Win Rate", f"{bt['total_trades']} lệnh", f"Thắng: {bt['win_rate']:.1f}% | Giữ TB {bt['avg_hold_days']}P", delta_color="off")
@@ -2320,6 +2365,7 @@ ________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") !=
 ________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_3, "tp_p": tp_3, "rr_ratio": rr_3},
 ________________"horizon": "T3",
 ________________"is_t3_rebound": is_reb_c,
+________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
 ________________"model_version": MODEL_VERSION
 ____________})
 ____________sl_10, tp_10 = float(r["SL_Swing"]), float(r["TP_Swing"])
@@ -2338,6 +2384,7 @@ ________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") !=
 ________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_10, "tp_p": tp_10, "rr_ratio": rr_10},
 ________________"horizon": "T10",
 ________________"is_t3_rebound": False,
+________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
 ________________"model_version": MODEL_VERSION
 ____________})
 ____________sim_map_t3[sym_c] = sim_3
@@ -2445,7 +2492,7 @@ ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Timestamp", "AI_Status_T3", "AI_Status_T10"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_2.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_0.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Paper Trading & Event Ledger Thực Chiến (Vòng Đời OPEN/CLOSED + Kiểm Soát Sức Mua + GitHub Sync)")
 ____j_stat_now = st.session_state.get("journal_status", "OK")

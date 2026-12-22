@@ -1348,13 +1348,10 @@ ____if iboard_data:
 ________for sym, d in iboard_data.items():
 ____________if len(sym) == 3 and sym not in ("VNINDEX", "HNXINDEX"):
 ________________val = float(d.get("volume", 0)) * float(d.get("close", 0))
-________________tc = float(d.get("tc", 0))
-________________chg = abs((float(d.get("close", 0)) - tc) / tc) if tc > 0 else 0.0
 ________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0)) * 0.5
 ________________min_v = 0.8e9 if (sym in HNX_KNOWN or sym in UPCOM_KNOWN) else 2.0e9
 ________________if val >= min_v:
-____________________sc_val = val * (1.0 + chg * 5.0) + nn_abs
-____________________route_pool(sym, sc_val)
+____________________route_pool(sym, val + nn_abs)
 ____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
 ________try:
 ____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
@@ -1362,13 +1359,10 @@ ____________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeo
 ____________for it in res.get("data", []):
 ________________t = str(it.get("ticker", "")).strip().upper()
 ________________cp = float(it.get("cp") or 0)
-________________rp = float(it.get("rp") or cp)
 ________________val = float(it.get("tv") or 0) * cp
 ________________min_v = 0.8e9 if (t in HNX_KNOWN or t in UPCOM_KNOWN) else 2.0e9
 ________________if len(t) == 3 and val >= min_v:
-____________________chg = abs((cp - rp) / rp) if rp > 0 else 0.0
-____________________sc_val = val * (1.0 + chg * 5.0)
-____________________route_pool(t, sc_val)
+____________________route_pool(t, val)
 ________except Exception:
 ____________pass
 ____# Bo sung cac ma tru HNX30 & UPCOM tieu bieu neu nguon API chi tra ve HOSE
@@ -2312,7 +2306,7 @@ ________default=[],
 ________placeholder="Mặc định: Hiện TẤT CẢ (Bấm để tích chọn...)"
 ____)
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
-____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=100.0, value=10.0, step=5.0)
+____min_liq_bil = cs1.slider("💰 Thanh khoản tối thiểu (Tỷ/P):", min_value=0.0, max_value=50.0, value=2.0, step=1.0)
 ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
 ____only_good_bt = cs3.checkbox("🛡️ Chỉ giữ mã có Lịch sử Sóng tốt", value=False)
 ____if st.button("⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay", type="primary"):
@@ -2332,6 +2326,7 @@ ________________if isinstance(r, dict) and "__err__" in r:
 ____________________scan_errs.append(r["__err__"])
 ________________elif r is not None:
 ____________________kq.append(r)
+________kq = sorted(kq, key=lambda x: str(x.get("Mã CP", "")))
 ________stxt.text(f"✅ Hoàn tất phân tích {tong} mã (Đạt dữ liệu chuẩn: {len(kq)}/{tong} mã)!")
 ________st.session_state.scan_kq = kq
 ________if not kq:
@@ -2449,7 +2444,7 @@ ____________________})
 ________df_raw["Master Gate (T+3)"] = m_stat_t3_list
 ________df_raw["Master Gate (T+10)"] = m_stat_t10_list
 ________def _pick_validated_top(df_cand: pd.DataFrame, sort_cols: list, sim_dict: dict, max_per_sector: int = 2, top_n: int = 5) -> list:
-____________df_s = df_cand.sort_values(by=sort_cols, ascending=[False]*len(sort_cols))
+____________df_s = df_cand.sort_values(by=sort_cols + ["Mã CP"], ascending=[False]*len(sort_cols) + [True])
 ____________picked, sec_cnt = list(), {}
 ____________for _, r in df_s.iterrows():
 ________________sec = str(r.get("Ngành", "Khác"))
@@ -2526,7 +2521,7 @@ ____________st.info("Chưa có cổ phiếu nào vượt qua đầy đủ 9 bư�
 ________# HANG 3: CO PHIEU TANG 3+ PHIEN LIEN TIEP (KET HOP DU DOAN AI & MASTER GATE DE CHOT)
 ________st.markdown("### 🔥 HÀNG 3: CỔ PHIẾU TĂNG 3+ PHIÊN LIÊN TIẾP (Kết hợp Dự đoán AI & Master Simulation Gate)")
 ________cond_streak3 = (df_raw["Is_Liquid"] == True) & (df_raw["Win_Streak"] >= 3)
-________df_st3 = df_raw[cond_streak3].sort_values(by=["AI_Prob_T3", "Alpha (100đ)", "Win_Streak"], ascending=[False, False, False]).head(5)
+________df_st3 = df_raw[cond_streak3].sort_values(by=["AI_Prob_T3", "Alpha (100đ)", "Win_Streak", "Mã CP"], ascending=[False, False, False, True]).head(5)
 ________if not df_st3.empty:
 ____________stcols = st.columns(len(df_st3))
 ____________for idx, (_, sr) in enumerate(df_st3.iterrows()):

@@ -708,9 +708,9 @@ ____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILAB
 ________df_vn, _ = merge_realtime_iboard(df_vn, idx_sym, get_auto_realtime_iboard())
 ________df_vn = add_technical_indicators(df_vn).dropna()
 ________if len(df_vn) < 25:
-___________record_api_status(f"Index{idx_sym}", False, "Thiếu nến sau khi tính chỉ báo")
+____________record_api_status("Index_" + idx_sym, False, "Thiếu nến sau khi tính chỉ báo")
 ____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI CHỈ BÁO CHỈ SỐ", "desc": "Fail-Closed (scale = 0%): Thiếu dữ liệu chỉ báo thị trường.", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
-_______record_api_status(f"Index{idx_sym}", True)
+________record_api_status("Index_" + idx_sym, True)
 ________last = df_vn.iloc[-1]
 ________vn_close = float(last['close'])
 ________vn_ma20 = float(last['MA20'])
@@ -731,7 +731,7 @@ ____________return {"status": "BEAR", "data_status": chk["status"], "label": f"�
 ________else:
 ____________return {"status": "SIDEWAY", "data_status": chk["status"], "label": f"🟡 LA BÀN {idx_name} [{chk['status']}]: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên Pullback sát hỗ trợ.", "scale": min(0.5, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ____except Exception as e:
-_______record_api_status(f"Index{idx_sym}", False, str(e)[:80])
+________record_api_status("Index_" + idx_sym, False, str(e)[:80])
 ________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI KẾT NỐI DỮ LIỆU", "desc": f"Fail-Closed (scale = 0%): Lỗi tải dữ liệu chỉ số — {e}", "scale": 0.0, "mkt_ret": 0.0, "last_time": None}
 @st.cache_data(ttl=600, show_spinner=False)
 def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:

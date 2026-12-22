@@ -834,17 +834,18 @@ ____________df_s = add_technical_indicators(df_s).dropna().copy()
 ____________if len(df_s) < 90:
 ________________return None
 ____________df_m = _prepare_ai_feature_df(df_s, exchange=ex)
-____________fut_c3 = df_m['close'].shift(-3)
-____________fut_min3 = df_m['low'].rolling(3).min().shift(-3)
-____________ret3_net = ((fut_c3 - df_m['close']) / df_m['close']) - 0.006
-____________y3 = ((ret3_net >= 0.020) & ((fut_min3 - df_m['close']) / df_m['close'] > -0.04)).astype(int)
-____________fut_c10 = df_m['close'].shift(-10)
+____________# Cua so chot loi thuc te T+2 den T+5 (sau khi hang ve tai khoan T+2.5)
+____________fut_max_2_5 = df_m['high'].rolling(4).max().shift(-5)
+____________fut_min_1_5 = df_m['low'].rolling(5).min().shift(-5)
+____________ret3_net = ((fut_max_2_5 - df_m['close']) / df_m['close']) - 0.006
+____________y3 = ((ret3_net >= 0.022) & ((fut_min_1_5 - df_m['close']) / df_m['close'] > -0.045)).astype(int)
+____________fut_max_3_10 = df_m['high'].rolling(8).max().shift(-10)
 ____________fut_min10 = df_m['low'].rolling(10).min().shift(-10)
-____________ret10_net = ((fut_c10 - df_m['close']) / df_m['close']) - 0.006
-____________y10 = ((ret10_net >= 0.055) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.055)).astype(int)
-____________active_setup = (df_m['Vol_Ratio'] >= 85.0) & ((df_m['Dist_MA20_Pct'] >= -4.5) | (df_m['Z_Score'] <= -1.1))
-____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c3.notna() & active_setup
-____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_c10.notna() & active_setup
+____________ret10_net = ((fut_max_3_10 - df_m['close']) / df_m['close']) - 0.006
+____________y10 = ((ret10_net >= 0.055) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.06)).astype(int)
+____________active_setup = (df_m['Vol_Ratio'] >= 95.0) & ((df_m['Dist_MA20_Pct'] >= -3.5) | (df_m['Z_Score'] <= -1.2))
+____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_max_2_5.notna() & active_setup
+____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_max_3_10.notna() & active_setup
 ____________d3 = df_m.loc[m3, ['time'] + AI_FEATURES].copy()
 ____________d3['y'] = y3.loc[m3].values
 ____________d3['ret_net'] = ret3_net.loc[m3].values * 100.0
@@ -2195,10 +2196,13 @@ ________if leading_sectors:
 ____________with st.expander(f"🌊 BẢNG XẾP HẠNG SỨC MẠNH SÓNG NGÀNH (SECTOR ROTATION) — Dẫn dắt: {', '.join(leading_sectors)}", expanded=True):
 ________________st.dataframe(df_sec_rank, use_container_width=True, hide_index=True)
 ________is_macro_danger = (macro_info["risk_level"] in ["HIGH_RISK", "DATA_UNAVAILABLE"])
-________is_market_storm = (vn_compass["status"] in ["CRASH", "BEAR"]) or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30) or is_macro_danger
-________if is_market_storm:
-____________storm_reason = macro_info["summary"] if is_macro_danger else ("Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "VN-Index vẫn nằm dưới xu hướng MA20")
-____________st.error(f"🚨 MASTER GATE KÍCH HOẠT ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Tự động khóa mua mới thông thường (0đ), chỉ mở tối đa 25% NAV nếu xuất hiện kèo bắt đáy hồi kỹ thuật T+3 chuẩn!")
+________both_bear = (vn_compass["status"] in ["CRASH", "BEAR"]) and (hnx_compass["status"] in ["CRASH", "BEAR"])
+________hose_only_bear = (vn_compass["status"] in ["CRASH", "BEAR"]) and (hnx_compass["status"] not in ["CRASH", "BEAR"])
+________if is_macro_danger or both_bear or (n_dec >= max(n_adv, 1) * 2.0 and n_dec >= 30):
+____________storm_reason = macro_info["summary"] if is_macro_danger else ("Bên bán áp đảo trong phiên" if n_dec >= max(n_adv, 1) * 2.0 else "Cả VN-Index & HNX-Index đều dưới MA20")
+____________st.error(f"🚨 MASTER GATE KÍCH HOẠT ({n_adv} Tăng / {n_dec} Giảm — {storm_reason}): Khóa mua mới thông thường, chỉ mở tối đa 25% NAV nếu có kèo bắt đáy hồi kỹ thuật T+3 chuẩn!")
+________elif hose_only_bear:
+____________st.warning(f"🟠 PHÂN HÓA 2 SÀN ({n_adv} Tăng / {n_dec} Giảm): Sàn HOSE đang điều chỉnh (khóa mua mới mã HOSE), trong khi sàn HNX đang {hnx_compass['status']} — Ưu tiên chọn lọc mã khỏe sàn HNX.")
 ________elif vn_compass["status"] == "REBOUND" or macro_info["risk_level"] == "CAUTION":
 ____________st.warning(f"🟠 THẬN TRỌNG ({n_adv} Tăng / {n_dec} Giảm): Hạ quy mô đi vốn tối đa 25%–50% NAV để phòng thủ trước biến động thị trường/vĩ mô.")
 ________if "rejected_signals" not in st.session_state:

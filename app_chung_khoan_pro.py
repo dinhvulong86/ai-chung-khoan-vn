@@ -460,36 +460,39 @@ ____if age_days > 5:
 ________return {"df": df, "status": "DATA_WARNING", "legacy_status": "DEGRADED", "reason": f"Dữ liệu lịch sử trễ {age_days} ngày (Phiên cuối: {last_t})", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 ____return {"df": df, "status": "DATA_OK", "legacy_status": "TRUSTED", "reason": "OK", "last_time": last_t, "age_days": age_days, "bars": len(df)}
 def get_intraday_vol_multiplier() -> float:
-____#Tính hệ số phóng đại khối lượng dự phóng cả ngày dựa trên phút giao dịch thực tế tại VN (225 phút/ngày)
-____now_vn = datetime.utcnow() + timedelta(hours=7)
+def get_intraday_vol_multiplier() -> float:
+____# Tinh he so phong dai khoi luong du phong ca ngay theo dung gio khop lenh HOSE/HNX/KRX (240 phut: 09:15-11:30 & 13:00-14:45)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
 ____if now_vn.weekday() >= 5:
 ________return 1.0
 ____mins_from_midnight = now_vn.hour * 60 + now_vn.minute
-____# Phiên sáng: 09:15 (555p) -> 11:30 (690p) = 135 phút
-____# Phiên chiều: 13:00 (780p) -> 14:30 (870p) = 90 phút. Tổng khớp lệnh liên tục = 225 phút
-____if mins_from_midnight < 555:
+____if mins_from_midnight < 555 or mins_from_midnight >= 885:
 ________return 1.0
 ____elif 555 <= mins_from_midnight <= 690:
 ________elapsed = max(mins_from_midnight - 555, 10)
 ____elif 690 < mins_from_midnight < 780:
 ________elapsed = 135
-____elif 780 <= mins_from_midnight <= 870:
-________elapsed = 135 + (mins_from_midnight - 780)
 ____else:
-________return 1.0
-____# Giảm nhẹ 10% hệ số khuếch đại đầu phiên sáng để tránh nhiễu lệnh ATO
-____raw_mult = 225.0 / float(elapsed)
+________elapsed = 135 + (mins_from_midnight - 780)
+____raw_mult = 240.0 / float(elapsed)
 ____return round(min(raw_mult * 0.85, 3.5), 2) if elapsed < 60 else round(min(raw_mult, 3.0), 2)
 @st.cache_data(ttl=300, show_spinner=False)
 def merge_realtime_iboard(df_hist: pd.DataFrame, symbol: str, iboard_data: dict) -> tuple:
 ____if df_hist.empty or not iboard_data or symbol not in iboard_data:
 ________return df_hist, None
-____rt = iboard_data[symbol]
+____rt = dict(iboard_data[symbol])
 ____df = df_hist.copy()
-____today_str = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y-%m-%d')
+____today_str = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d')
+____is_idx_sym = symbol.upper() in ("VNINDEX", "HNXINDEX", "VN30", "HNX30")
 ____gia_tt = float(rt["close"])
 ____if gia_tt <= 0:
 ________return df_hist, None
+____# Dong bo don vi dong/nghin dong giua tram SSI-Live va lich su OHLC
+____if not is_idx_sym and gia_tt < 1000.0 and float(df['close'].iloc[-1]) >= 1000.0:
+________for k_p in ("close", "tc", "high", "low", "open"):
+____________if float(rt.get(k_p, 0) or 0) > 0:
+________________rt[k_p] = float(rt[k_p]) * 1000.0
+________gia_tt = float(rt["close"])
 ____tc_tt = float(rt["tc"]) if float(rt["tc"]) > 0 else float(df['close'].iloc[-1])
 ____open_tt = float(rt.get("open", 0) or 0)
 ____if open_tt <= 0:
@@ -513,8 +516,8 @@ ____________'volume': vol_tt if vol_tt > 0 else 0.0
 ________}])
 ________df = pd.concat([df, new_row], ignore_index=True)
 ____return df, rt
-HNX_KNOWN = {'ACB','BVS','CEO','DTD','HUT','IDC','IDJ','LAS','L14','MBS','NDN','NRC','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'}
-UPCOM_KNOWN = {'AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'}
+HNX_KNOWN = {'ACB','ADC','ALT','AMC','AMV','API','APS','BAB','BAX','BCC','BCF','BII','BKC','BNA','BSC','BST','BTS','BVS','CAP','CDN','CEO','CJC','CKV','CMC','CMS','CPC','CSC','CTB','CTP','CTT','CX8','D11','DAD','DAE','DBC','DC2','DDG','DHP','DHT','DIH','DL1','DNC','DNP','DP3','DS3','DST','DTC','DTD','DTG','DXP','EBS','ECI','FID','GDW','GIC','GKM','GLT','GMA','GMX','HAD','HAT','HBS','HCC','HCT','HDA','HEV','HGM','HHC','HJS','HKT','HLC','HLD','HMH','HMR','HOM','HTC','HUT','HVT','ICG','IDC','IDJ','IDV','INC','INN','IPA','ITQ','IVS','KDM','KHS','KKC','KLF','KMT','KSF','KSQ','KST','KTS','KTT','L14','L18','L40','L43','L61','L62','LAS','LBE','LCD','LDP','LHC','LIG','LM7','LUT','MAC','MAS','MBG','MBS','MCC','MCF','MCO','MDC','MED','MEL','MKV','MST','MVB','NAG','NAP','NBC','NBP','NBW','NDN','NDX','NET','NFC','NHC','NRC','NSH','NST','NTH','NTP','NVB','OCH','ONE','PBP','PCE','PCG','PCH','PCT','PDB','PEN','PGN','PGS','PGT','PHN','PIA','PIC','PJC','PLC','PMB','PMC','PMP','PMS','POT','PPE','PPP','PPS','PPT','PPY','PRC','PRE','PSC','PSD','PSE','PSI','PSW','PTD','PTI','PTS','PV2','PVB','PVC','PVG','PVI','PVL','PVS','QHD','QST','QTC','RCL','S55','S99','SAF','SCG','SCI','SD5','SD6','SD9','SDA','SDC','SDG','SDN','SDU','SEB','SED','SFN','SGC','SGD','SGH','SHE','SHN','SHS','SJ1','SJE','SLS','SMN','SMT','SPC','SPI','SRA','SSM','STC','STP','SVN','SZB','TA9','TAR','TBX','TC6','TDN','TDT','TET','TFC','THB','THD','THS','THT','TIG','TJC','TKC','TKU','TMB','TMC','TMX','TNG','TOT','TPH','TPP','TSB','TTC','TTH','TTL','TTT','TV3','TV4','TVC','TVD','TXM','UNI','V12','V21','VC1','VC2','VC3','VC6','VC7','VC9','VCC','VCM','VCS','VDL','VE1','VE3','VE4','VE8','VFS','VGP','VGS','VHE','VHL','VIF','VIG','VIT','VLA','VMC','VMS','VNC','VNF','VNR','VNT','VSA','VSM','VTC','VTH','VTJ','VTV','VTZ','WCS','WSS','X20'}
+UPCOM_KNOWN = {'A32','AAH','AAS','AAV','ABB','ABC','ABI','ABW','ACE','ACM','ACS','ACV','AFX','AG1','AGF','AGM','AGP','AGX','AIC','ALV','AMD','AMP','AMS','ANT','APF','APL','APP','APT','ART','ASA','ATA','ATB','ATG','AVC','AVF','AVG','B82','BAL','BBH','BBM','BBQ','BBS','BBT','BCA','BCB','BCD','BCF','BCG','BCM','BCP','BCR','BCV','BDG','BDT','BDW','BEL','BGE','BGW','BHA','BHC','BHG','BHK','BHN','BHP','BHT','BIG','BIO','BLF','BLI','BLN','BLT','BMD','BMF','BMG','BMJ','BMN','BMS','BMV','BNW','BOT','BQB','BRR','BRS','BSA','BSD','BSG','BSH','BSL','BSP','BSQ','BSR','BT1','BT6','BTB','BTD','BTG','BTH','BTN','BTP','BTS','BTT','BTU','BTV','BVG','BVL','BVN','BWA','BWS','BXH','C12','C21','C22','C36','C4G','C69','C71','C92','CAB','CAD','CAM','CAN','CAR','CAT','CBI','CBS','CC1','CC4','CCA','CCD','CCM','CCP','CCR','CCT','CCV','CDG','CDH','CDO','CDP','CDR','CE1','CEG','CEN','CFM','CFV','CGP','CGV','CH5','CHC','CHS','CI5','CID','CIP','CK8','CKA','CKD','CLG','CLH','CLM','CLP','CLX','CMD','CMF','CMI','CMK','CMM','CMN','CMP','CMS','CMT','CMW','CNA','CNC','CNN','CNT','CPA','CPH','CPI','CPO','CPW','CQN','CQT','CRV','CSG','CSM','CST','CT3','CT6','CTA','CTN','CTP','CTR','CTS','CTT','CTW','CTX','CYC','D17','DAC','DAN','DAS','DBM','DC1','DC4','DCF','DCG','DCH','DCR','DCS','DCT','DDG','DDH','DDM','DDN','DDV','DFC','DFF','DGT','DHB','DHD','DHM','DHN','DHP','DHT','DIC','DID','DKC','DKG','DKH','DLD','DLM','DLR','DLT','DM7','DMH','DMN','DMS','DNA','DND','DNE','DNH','DNL','DNM','DNN','DNP','DNT','DNW','DOC','DOP','DP1','DP2','DPC','DPD','DPG','DPH','DPP','DPS','DRG','DRI','DSC','DSD','DSG','DSP','DT4','DTB','DTC','DTD','DTE','DTG','DTH','DTI','DTL','DTN','DTP','DTR','DTS','DTT','DTV','DUS','DVC','DVG','DVM','DVN','DVP','DVW','DWC','DWS','DXL','DZM','E12','E29','EFI','EIC','EIN','EME','EMG','EMS','EPC','EPH','FBA','FBC','FCC','FCS','FGL','FHN','FHS','FIC','FLC','FOC','FOX','FRC','FRM','FSO','FT1','FTI','FTM','G20','G30','G36','GAB','GCB','GCF','GDA','GEE','GER','GGG','GH3','GHC','GLC','GLW','GND','GPC','GSM','GTD','GTH','GTK','GTN','GTS','GTT','GVT','H11','HAC','HAF','HAI','HAM','HAN','HAV','HBC','HBD','HBH','HC1','HC3','HCB','HCI','HD2','HD6','HD8','HDM','HDO','HDP','HDS','HDW','HEC','HEJ','HEM','HEP','HES','HFB','HFC','HFX','HGT','HHG','HHN','HHR','HIG','HIO','HJC','HKB','HKP','HLA','HLB','HLE','HLG','HLR','HLS','HLT','HLY','HMC','HMG','HMS','HNA','HNB','HND','HNF','HNG','HNI','HNM','HNP','HNR','HOT','HPB','HPD','HPH','HPI','HPM','HPP','HPT','HPW','HRB','HRC','HS1','HSA','HSI','HSM','HSP','HSV','HTE','HTG','HTH','HTI','HTL','HTM','HTP','HTR','HTT','HTU','HTW','HU1','HU3','HU4','HU6','HUG','HVA','HVG','HWS','IBD','ICC','ICF','ICI','ICN','IDP','IFS','IHK','ILA','ILC','ILD','IME','IN4','ING','IRC','ISG','ISH','IST','ITS','JVC','KAC','KCB','KCE','KGM','KHA','KHD','KHL','KHW','KIP','KLB','KLF','KMT','KSH','KSV','KTB','KTL','KTU','KTW','KVC','L12','L35','L44','L45','L63','LAF','LAI','LAW','LBM','LCC','LCM','LCS','LDW','LG9','LGC','LGL','LGM','LHC','LHG','LIC','LKW','LLM','LM3','LM8','LMC','LMH','LMI','LNC','LO5','LPT','LQN','LSG','LTC','LTG','LTS','LVG','LWS','LYF','M10','MA1','MAI','MBN','MC3','MCG','MCH','MCI','MCL','MCM','MCT','MDA','MDF','MEC','MEF','MES','MFS','MGC','MGG','MGR','MH3','MHL','MIC','MIE','MIM','MKP','MLC','MLS','MML','MNB','MND','MPC','MPT','MPY','MQB','MQN','MRF','MSB','MSN','MSR','MTA','MTB','MTC','MTG','MTH','MTL','MTM','MTP','MTS','MTV','MVC','MVN','NAB','NAC','NAS','NAU','NAW','NBE','NBT','NCG','NCS','NCT','NDF','NDP','NDT','NDW','NED','NEM','NGC','NHP','NHS','NHT','NHV','NJC','NKG','NLG','NLS','NMA','NMC','NMF','NNG','NNT','NOB','NPA','NQB','NQN','NQT','NS2','NS3','NSG','NSL','NSS','NTB','NTC','NTF','NTT','NTW','NUE','NVP','NWT','NXT','ODE','OIL','ONW','PAI','PAP','PAS','PAT','PBC','PBP','PBT','PCC','PCF','PCG','PCM','PCN','PCS','PDN','PDR','PDT','PDV','PEC','PEG','PEQ','PFL','PGB','PGC','PGD','PGI','PGV','PH1','PH2','PHC','PHH','PHP','PHS','PID','PIS','PIV','PJS','PLA','PLE','PLO','PLP','PMJ','PMT','PMW','PND','PNG','PNT','POB','POM','POS','POV','PPB','PPC','PPH','PPI','PPR','PPT','PPU','PPX','PQN','PRO','PRT','PSB','PSG','PSH','PSL','PSN','PSP','PTB','PTC','PTE','PTG','PTH','PTK','PTL','PTN','PTO','PTP','PTQ','PTT','PTV','PTX','PVA','PVE','PVH','PVM','PVO','PVR','PVV','PVX','PVY','PWA','PWS','PX1','PXA','PXC','PXI','PXL','PXM','PXS','PXT','PYU','QBS','QCC','QCG','QHD','QHW','QLD','QNC','QNP','QNS','QNT','QNU','QNW','QPH','QSP','QTP','RAT','RBC','RCC','RCD','RGC','RHC','RIC','RLC','RTB','S12','S27','S4A','S72','S74','S96','SAC','SAL','SAP','SAS','SB1','SBB','SBD','SBH','SBL','SBM','SBR','SBS','SCC','SCD','SCJ','SCL','SCO','SCY','SD1','SD2','SD3','SD4','SD7','SD8','SDB','SDD','SDE','SDH','SDJ','SDK','SDP','SDS','SDT','SDV','SDY','SEA','SEP','SFI','SFG','SGB','SGI','SGP','SGS','SHC','SHG','SHI','SHP','SHX','SID','SIG','SII','SIV','SJC','SJF','SJG','SJM','SKH','SKN','SKV','Sma','SNC','SNZ','SP2','SPB','SPD','SPH','SPM','SPV','SQC','SRB','SRF','SRT','SSF','SSG','SSH','SSN','ST8','STB','STD','STG','STH','STL','STM','STN','STP','STR','STT','STW','SVC','SVD','SVG','SVH','SVI','SVL','SVM','SVT','SWC','SZG','T12','T62','TA3','TA6','TAB','TAN','TAP','TAT','TAV','TBC','TBD','TBR','TBT','TBW','TCJ','TCK','TCL','TCM','TCR','TCS','TCW','TDB','TDF','TDG','TDH','TDM','TDP','TDS','TDW','TEG','TGG','TGP','TH1','THG','THN','THP','THQ','THU','THV','THW','TID','TIE','TIN','TIS','TIX','TKA','TKC','TKG','TKL','TKT','TL4','TLG','TLI','TLP','TLS','TLT','TMG','TMP','TMS','TMT','TMW','TNA','TNB','TNC','TND','TNH','TNI','TNM','TNP','TNS','TNT','TNW','TOP','TOS','TOW','TPC','TPH','TPK','TPL','TPS','TPT','TPW','TQW','TR1','TRC','TRS','TRT','TS3','TS4','TS5','TSC','TSD','TSG','TSJ','TST','TT6','TTA','TTB','TTD','TTE','TTG','TTN','TTP','TTR','TTS','TTV','TTZ','TUG','TV1','TV2','TV6','TVA','TVB','TVG','TVH','TVM','TVN','TVP','TVS','TVT','TVW','TW3','UCT','UDC','UDJ','UDL','UEM','UIC','UMC','UPC','UPH','USC','USD','V11','V15','VAB','VAF','VAN','VAV','VBB','VBC','VBG','VBH','VBL','VBP','VBT','VC5','VCA','VCB','VCC','VCE','VCF','VCG','VCH','VCI','VCM','VCP','VCR','VCT','VCW','VCX','VDB','VDG','VDN','VDP','VDS','VDT','VE2','VE9','VEA','VEC','VEF','VES','VET','VFC','VFG','VFR','VGC','VGG','VGI','VGL','VGR','VGT','VGV','VHD','VHF','VHG','VHH','VHM','VIB','VIC','VID','VIE','VIF','VIH','VIM','VIN','VIP','VIR','VIS','VIW','VJC','VKC','VKD','VKP','VLB','VLC','VLF','VLG','VLP','VLW','VMA','VMD','VMG','VMK','VMM','VMP','VMT','VNA','VNB','VNC','VND','VNE','VNG','VNH','VNI','VNL','VNM','VNN','VNP','VNS','VNT','VNX','VNY','VNZ','VOC','VOS','VPA','VPB','VPC','VPD','VPG','VPH','VPI','VPL','VPR','VPS','VPW','VQC','VRC','VRE','VRG','VSA','VSC','VSE','VSF','VSG','VSH','VSI','VSN','VSP','VST','VTA','VTB','VTD','VTE','VTG','VTI','VTK','VTL','VTM','VTN','VTO','VTP','VTQ','VTR','VTS','VTT','VTU','VTX','VUA','VVS','VW3','VWS','VXB','VXP','VXT','WSB','WTC','X26','X77','XDH','XHC','XLV','XMC','XMD','XMP','XPH','YBC','YBM','YTC'}
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
@@ -1349,7 +1352,7 @@ ________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0
 ________________min_v = 0.8e9 if (sym in HNX_KNOWN or sym in UPCOM_KNOWN) else 2.0e9
 ________________if val >= min_v:
 ____________________sc_val = val * (1.0 + chg * 5.0) + nn_abs
-_____________________route_pool(sym, sc_val)
+____________________route_pool(sym, sc_val)
 ____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
 ________try:
 ____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
@@ -1363,7 +1366,7 @@ ________________min_v = 0.8e9 if (t in HNX_KNOWN or t in UPCOM_KNOWN) else 2.0e9
 ________________if len(t) == 3 and val >= min_v:
 ____________________chg = abs((cp - rp) / rp) if rp > 0 else 0.0
 ____________________sc_val = val * (1.0 + chg * 5.0)
-_____________________route_pool(t, sc_val)
+____________________route_pool(t, sc_val)
 ________except Exception:
 ____________pass
 ____# Bo sung cac ma tru HNX30 & UPCOM tieu bieu neu nguon API chi tra ve HOSE

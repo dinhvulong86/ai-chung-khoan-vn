@@ -1330,8 +1330,15 @@ ____________return sec
 ____return "Khác"
 @st.cache_data(ttl=900, show_spinner=False)
 def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> list:
-____# Pheu tang 1: Quet nhanh toan bo bang dien (HOSE, HNX, UPCOM) chon Top co phieu thanh khoan & xung luc cao nhat
-____scored_pool = {}
+____# Pheu tang 1: Chia han ngach can bang 3 san (90 HOSE + 40 HNX + 20 UPCOM) de khong bo sot song HNX/UPCOM
+____hose_pool, hnx_pool, upcom_pool = {}, {}, {}
+____def _route_pool(sym: str, score_v: float):
+________if sym in HNX_KNOWN:
+____________hnx_pool[sym] = max(hnx_pool.get(sym, 0.0), score_v)
+________elif sym in UPCOM_KNOWN:
+____________upcom_pool[sym] = max(upcom_pool.get(sym, 0.0), score_v)
+________else:
+____________hose_pool[sym] = max(hose_pool.get(sym, 0.0), score_v)
 ____if iboard_data:
 ________for sym, d in iboard_data.items():
 ____________if len(sym) == 3 and sym not in ("VNINDEX", "HNXINDEX"):
@@ -1339,9 +1346,11 @@ ________________val = float(d.get("volume", 0)) * float(d.get("close", 0))
 ________________tc = float(d.get("tc", 0))
 ________________chg = abs((float(d.get("close", 0)) - tc) / tc) if tc > 0 else 0.0
 ________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0)) * 0.5
-________________if val >= 2e9:
-____________________scored_pool[sym] = val * (1.0 + chg * 5.0) + nn_abs
-____if len(scored_pool) < 60:
+________________min_v = 0.8e9 if (sym in HNX_KNOWN or sym in UPCOM_KNOWN) else 2.0e9
+________________if val >= min_v:
+____________________sc_val = val * (1.0 + chg * 5.0) + nn_abs
+_____________________route_pool(sym, sc_val)
+____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
 ________try:
 ____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
 ____________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
@@ -1350,15 +1359,24 @@ ________________t = str(it.get("ticker", "")).strip().upper()
 ________________cp = float(it.get("cp") or 0)
 ________________rp = float(it.get("rp") or cp)
 ________________val = float(it.get("tv") or 0) * cp
-________________if len(t) == 3 and val >= 2e9:
+________________min_v = 0.8e9 if (t in HNX_KNOWN or t in UPCOM_KNOWN) else 2.0e9
+________________if len(t) == 3 and val >= min_v:
 ____________________chg = abs((cp - rp) / rp) if rp > 0 else 0.0
-____________________scored_pool[t] = max(scored_pool.get(t, 0.0), val * (1.0 + chg * 5.0))
+____________________sc_val = val * (1.0 + chg * 5.0)
+_____________________route_pool(t, sc_val)
 ________except Exception:
 ____________pass
-____if len(scored_pool) >= 40:
-________ranked = sorted(scored_pool.items(), key=lambda x: x[1], reverse=True)
-________top_list = [x[0] for x in ranked[:max_tickers]]
-________return top_list
+____# Bo sung cac ma tru HNX30 & UPCOM tieu bieu neu nguon API chi tra ve HOSE
+____for h_sym in ('ACB','BVS','CEO','DTD','DXP','HUT','IDC','IDJ','L14','L18','LAS','LHC','MBS','NBC','NDN','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'):
+________hnx_pool.setdefault(h_sym, 1.0)
+____for u_sym in ('AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'):
+________upcom_pool.setdefault(u_sym, 1.0)
+____top_hose = [x[0] for x in sorted(hose_pool.items(), key=lambda x: x[1], reverse=True)[:90]]
+____top_hnx = [x[0] for x in sorted(hnx_pool.items(), key=lambda x: x[1], reverse=True)[:40]]
+____top_upcom = [x[0] for x in sorted(upcom_pool.items(), key=lambda x: x[1], reverse=True)[:20]]
+____combined = top_hose + [m for m in top_hnx if m not in top_hose] + [m for m in top_upcom if m not in top_hose and m not in top_hnx]
+____if len(combined) >= 40:
+________return combined[:max_tickers]
 ____return list(fallback_tuple)
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL", ai_prob_t3: float = 50.0, rs_20d: float = 0.0, ai_prob_t10: float = 50.0):
 ____if fund_info is None:
@@ -2181,8 +2199,10 @@ ________status_lbl = f"⏳ TIẾP TỤC GIỮ (T+{days_held} | Chưa chạm đi�
 ____return curr_c, status_lbl, "-"
 DEFAULT_TOP_125 = ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS','ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB','CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','HPG','HSG','NKG','VGS','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','GEG','NT2','PC1','REE','GEX','FPT','CMG','ELC','CTR','VGI','DGC','DCM','DPM','CSV','LAS','GVR','PHR','DRC','MWG','MSN','PNJ','DGW','FRT','VNM','SAB','KDC','MCH','PAN','DBC','BAF','HAG','ANV','VHC','GMD','HAH','VSC','VOS','VJC','HVN','CTD','VCG','HHV','LCG','FCN','CII','KSB','HT1','TNG','VGT','MSH','VCS','PTB')
 DANH_MUC_NHOM = {
-____"🌐 Toàn Thị Trường 3 Sàn (Phễu Lọc Top 150 Sôi Động Nhất)": "DYNAMIC",
-____"🏛️ Nhóm Chứng khoán": ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS'),
+____"🌐 Toàn Thị Trường 3 Sàn (90 HOSE + 40 HNX + 20 UPCOM)": "DYNAMIC",
+____"🏛️ Nhóm Sàn HNX (HNX30 & Thanh khoản cao)": ('BVS','CEO','DTD','DXP','HUT','IDC','IDJ','L14','L18','LAS','LHC','MBS','NBC','NDN','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'),
+____"🚀 Nhóm Sàn UPCOM (Thanh khoản cao)": ('AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'),
+____"📈 Nhóm Chứng khoán": ('MBS','SHS','SSI','VND','VCI','HCM','FTS','BSI','CTS','AGR','VIX','ORS','BVS'),
 ____"🏦 Nhóm Ngân hàng": ('ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','NAB','OCB','SHB','SSB','STB','TCB','TPB','VCB','VIB','VPB'),
 ____"🏗️ Nhóm BĐS & KCN": ('CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','PHR','GVR'),
 ____"⚙️ Nhóm Thép - Dầu khí - Hóa chất - Công nghệ": ('HPG','HSG','NKG','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','FPT','CMG','CTR','VGI','DGC','DCM','DPM','CSV','GMD','HAH','MWG','FRT','DGW','PNJ','VHC','ANV','DBC','HAG')

@@ -1334,7 +1334,7 @@ ____return "Khác"
 def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> list:
 ____# Pheu tang 1: Chia han ngach can bang 3 san (90 HOSE + 40 HNX + 20 UPCOM) de khong bo sot song HNX/UPCOM
 ____hose_pool, hnx_pool, upcom_pool = {}, {}, {}
-____def _route_pool(sym: str, score_v: float):
+____def route_pool(sym: str, score_v: float):
 ________if sym in HNX_KNOWN:
 ____________hnx_pool[sym] = max(hnx_pool.get(sym, 0.0), score_v)
 ________elif sym in UPCOM_KNOWN:
@@ -2596,7 +2596,7 @@ ________elif str(it_pre.get("Vòng đời", "OPEN")) == "CLOSED":
 ____________pre_realized += (gv_p * sh_p * 0.9970) - b_cost_p
 ________else:
 ____________pre_cash_used += b_cost_p
-____curr_cash_avail = max(nav_paper_init + pre_realized - pre_cash_used, 0.0)
+____curr_cash_avail = max(float(nav_paper_init) + float(cash_adj_vnd) + pre_realized - pre_cash_used, 0.0)
 ____with st.form("form_them_ma"):
 ________fc1, fc2, fc3, fc4, fc5, fc6 = st.columns((1.1, 1.1, 1.2, 1.2, 1.2, 1.8))
 ________ma_luu = fc1.text_input("Mã CP:", placeholder="VD: POW, HAG").upper().strip()

@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.3-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3)")
-st.markdown("Phiên bản **V10.0.3 – Institutional Intelligence**: **Market Regime & High-Volatility Guard • T+2 Forecast Engine • Global Macro • Data Quality Score • Master Gate Lock**.")
+MODEL_VERSION = "V10.0.4-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.4 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.4)")
+st.markdown("Phiên bản **V10.0.4 – Institutional Intelligence**: **T+2 Afternoon AI • Model Benchmark Challenger • Prediction Tracking • Market Regime Guard • Master Gate Lock**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -911,7 +911,7 @@ ____df_m = extract_adaptive_pattern_features(df_m)
 ____return df_m
 @st.cache_resource(ttl=3600, show_spinner=False)
 def train_global_cross_sectional_ai(model_version: str = MODEL_VERSION, latest_date: str = ""):
-____# Validation Engine (V10.0.5): Walk-Forward 3 cua so + Adaptive Pattern Selection + Phan ra theo Nhom nganh + ECE Calibration + Giam sat suy giam
+____# Validation Engine (V10.0.4): Walk-Forward 3 cua so cho T+2 Chieu, T+3 & T+10 + Model Benchmark Challenger + ECE Calibration
 ____anchor_tickers = (
 ________'SSI','VCI','HCM','MBS','SHS','VIX','FTS','BSI',
 ________'MBB','TCB','ACB','CTG','BID','STB','VPB','HDB','SHB','VCB','MSB','TPB',
@@ -923,7 +923,7 @@ ________'DGC','DCM','DPM','CSV',
 ________'MWG','MSN','PNJ','DGW','FRT','VNM',
 ________'GMD','HAH','VSC','HHV','VCG','CTD','DBC','BAF','VHC'
 ____)
-____rows_3, rows_10 = list(), list()
+____rows_2, rows_3, rows_10 = list(), list(), list()
 ____loaded_syms = list()
 ____def _collect_one(sym: str):
 ________try:
@@ -936,39 +936,46 @@ ____________df_s = add_technical_indicators(df_s).dropna().copy()
 ____________if len(df_s) < 90:
 ________________return None
 ____________df_m = _prepare_ai_feature_df(df_s, exchange=ex)
-____________# Cua so chot loi thuc te T+2 den T+5 (sau khi hang ve tai khoan T+2.5)
+____________# 1. Nhan Phien Chieu T+2 (T+2.5 Viet Nam): Dung gia dong cua T+2 sau phi/truot gia 0.60%, khong dung dinh High
+____________fut_close_t2 = df_m['close'].shift(-2)
+____________fut_min_t2 = df_m['low'].rolling(2).min().shift(-2)
+____________ret2_net = ((fut_close_t2 - df_m['close']) / df_m['close']) - 0.006
+____________y2 = ((ret2_net >= 0.010) & ((fut_min_t2 - df_m['close']) / df_m['close'] > -0.045)).astype(int)
+____________# 2. Cua so chot loi ngan han T+2 den T+5
 ____________fut_max_2_5 = df_m['high'].rolling(4).max().shift(-5)
 ____________fut_min_1_5 = df_m['low'].rolling(5).min().shift(-5)
 ____________ret3_net = ((fut_max_2_5 - df_m['close']) / df_m['close']) - 0.006
 ____________y3 = ((ret3_net >= 0.022) & ((fut_min_1_5 - df_m['close']) / df_m['close'] > -0.045)).astype(int)
+____________# 3. Cua so song trung han T+3 den T+10
 ____________fut_max_3_10 = df_m['high'].rolling(8).max().shift(-10)
 ____________fut_min10 = df_m['low'].rolling(10).min().shift(-10)
 ____________ret10_net = ((fut_max_3_10 - df_m['close']) / df_m['close']) - 0.006
 ____________y10 = ((ret10_net >= 0.055) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.06)).astype(int)
 ____________active_setup = (df_m['Vol_Ratio'] >= 95.0) & ((df_m['Dist_MA20_Pct'] >= -3.5) | (df_m['Z_Score'] <= -1.2))
+____________m2 = df_m[AI_FEATURES].notna().all(axis=1) & fut_close_t2.notna() & active_setup
 ____________m3 = df_m[AI_FEATURES].notna().all(axis=1) & fut_max_2_5.notna() & active_setup
 ____________m10 = df_m[AI_FEATURES].notna().all(axis=1) & fut_max_3_10.notna() & active_setup
-____________d3 = df_m.loc[m3, ['time'] + AI_FEATURES].copy()
-____________d3['y'] = y3.loc[m3].values
-____________d3['ret_net'] = ret3_net.loc[m3].values * 100.0
-____________d3['sector'] = sec_name
-____________d3['regime'] = np.where(df_m.loc[m3, 'Mkt_Dist_MA20'] > 0.5, 'BULL', np.where(df_m.loc[m3, 'Mkt_Dist_MA20'] < -0.5, 'BEAR', 'SIDEWAY'))
-____________d10 = df_m.loc[m10, ['time'] + AI_FEATURES].copy()
-____________d10['y'] = y10.loc[m10].values
-____________d10['ret_net'] = ret10_net.loc[m10].values * 100.0
-____________d10['sector'] = sec_name
-____________d10['regime'] = np.where(df_m.loc[m10, 'Mkt_Dist_MA20'] > 0.5, 'BULL', np.where(df_m.loc[m10, 'Mkt_Dist_MA20'] < -0.5, 'BEAR', 'SIDEWAY'))
-____________return (sym, d3, d10)
+____________def _build_sub(mask_s, y_s, ret_s):
+________________d_sub = df_m.loc[mask_s, ['time'] + AI_FEATURES].copy()
+________________d_sub['y'] = y_s.loc[mask_s].values
+________________d_sub['ret_net'] = ret_s.loc[mask_s].values * 100.0
+________________d_sub['sector'] = sec_name
+________________d_sub['regime'] = np.where(df_m.loc[mask_s, 'Mkt_Dist_MA20'] > 0.5, 'BULL', np.where(df_m.loc[mask_s, 'Mkt_Dist_MA20'] < -0.5, 'BEAR', 'SIDEWAY'))
+________________d_sub['base_trend'] = ((df_m.loc[mask_s, 'Dist_MA20_Pct'] > 0) & (df_m.loc[mask_s, 'RS_5D'] > 0)).astype(int)
+________________return d_sub
+____________return (sym, _build_sub(m2, y2, ret2_net), _build_sub(m3, y3, ret3_net), _build_sub(m10, y10, ret10_net))
 ________except Exception:
 ____________return None
 ____with ThreadPoolExecutor(max_workers=4) as ex:
 ________for res in ex.map(_collect_one, anchor_tickers):
 ____________if res is not None:
 ________________loaded_syms.append(res[0])
-________________rows_3.append(res[1])
-________________rows_10.append(res[2])
-____if not rows_3 or not rows_10:
+________________rows_2.append(res[1])
+________________rows_3.append(res[2])
+________________rows_10.append(res[3])
+____if not rows_2 or not rows_3 or not rows_10:
 ________return None
+____df_all_2 = pd.concat(rows_2, ignore_index=True).sort_values('time').reset_index(drop=True)
 ____df_all_3 = pd.concat(rows_3, ignore_index=True).sort_values('time').reset_index(drop=True)
 ____df_all_10 = pd.concat(rows_10, ignore_index=True).sort_values('time').reset_index(drop=True)
 ____def _fit_walk_forward_horizon(df_h: pd.DataFrame, purge_days: int):
@@ -1003,7 +1010,8 @@ ____________sc = StandardScaler().fit(X_tr)
 ____________X_tr_s, X_te_s = sc.transform(X_tr), sc.transform(X_te)
 ____________hgb = HistGradientBoostingClassifier(max_iter=120, max_depth=4, learning_rate=0.04, l2_regularization=2.5, random_state=42).fit(X_tr_s, y_tr)
 ____________lr = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(X_tr_s, y_tr)
-____________raw_te = 0.7 * hgb.predict_proba(X_te_s)[:, 1] + 0.3 * lr.predict_proba(X_te_s)[:, 1]
+____________lr_only_te = lr.predict_proba(X_te_s)[:, 1]
+____________raw_te = 0.7 * hgb.predict_proba(X_te_s)[:, 1] + 0.3 * lr_only_te
 ____________cal_mid = max(len(raw_te) // 2, 20)
 ____________if len(np.unique(y_te[:cal_mid])) < 2:
 ________________continue
@@ -1013,7 +1021,8 @@ ____________if len(eval_df) < 30:
 ________________continue
 ____________oos_p = cal_lr.predict_proba(raw_te[cal_mid:].reshape(-1, 1))[:, 1]
 ____________eval_df['prob'] = oos_p
-____________oos_records.append(eval_df[['prob', 'y', 'ret_net', 'regime', 'sector']])
+____________eval_df['prob_lr'] = lr_only_te[cal_mid:]
+____________oos_records.append(eval_df[['prob', 'prob_lr', 'base_trend', 'y', 'ret_net', 'regime', 'sector']])
 ____________b_fold = float(brier_score_loss(eval_df['y'].values, oos_p))
 ____________fold_briers.append(b_fold)
 ____________wf_folds.append({"Cửa sổ WF": f"Fold {f_idx} ({te_start_date} -> {te_end_date})", "Số mẫu OOS": len(eval_df), "Brier Score": round(b_fold, 4), "Tỷ lệ thắng thực": f"{eval_df['y'].mean()*100:.1f}%"})
@@ -1025,8 +1034,21 @@ ________if not oos_records or last_sc is None:
 ____________return None
 ________df_oos = pd.concat(oos_records, ignore_index=True)
 ________brier = float(brier_score_loss(df_oos['y'].values, df_oos['prob'].values))
+________brier_lr = float(brier_score_loss(df_oos['y'].values, df_oos['prob_lr'].values))
+________base_prob_const = np.full(len(df_oos), float(df_oos['y'].mean()))
+________brier_base = float(brier_score_loss(df_oos['y'].values, base_prob_const))
 ________preds_hi = (df_oos['prob'].values >= 0.50).astype(int)
 ________prec = float(precision_score(df_oos['y'].values, preds_hi, zero_division=0)) if preds_hi.sum() > 0 else float(df_oos['y'].mean())
+________oos_ret_hi = round(float(df_oos.loc[df_oos['prob'] >= 0.50, 'ret_net'].mean()), 2) if (df_oos['prob'] >= 0.50).sum() > 0 else round(float(df_oos['ret_net'].mean()), 2)
+________# Benchmark Challenger Table (So sanh HGB+LR Ensemble vs Logistic Regression vs Baseline Xu huong)
+________sub_ens = df_oos[df_oos['prob'] >= 0.50]
+________sub_lr = df_oos[df_oos['prob_lr'] >= 0.50]
+________sub_tr = df_oos[df_oos['base_trend'] == 1]
+________benchmark_rows = [
+____________{"Mô hình Đối Chứng": "1. HGB + LR Ensemble (Chính)", "Brier Score (Thấp=Tốt)": round(brier, 4), "Số kèo chọn": len(sub_ens), "Tỷ lệ thắng OOS": f"{sub_ens['y'].mean()*100:.1f}%" if len(sub_ens) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_ens['ret_net'].mean():+.2f}%" if len(sub_ens) > 0 else "N/A"},
+____________{"Mô hình Đối Chứng": "2. Logistic Regression Thuần", "Brier Score (Thấp=Tốt)": round(brier_lr, 4), "Số kèo chọn": len(sub_lr), "Tỷ lệ thắng OOS": f"{sub_lr['y'].mean()*100:.1f}%" if len(sub_lr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_lr['ret_net'].mean():+.2f}%" if len(sub_lr) > 0 else "N/A"},
+____________{"Mô hình Đối Chứng": "3. Baseline Theo Xu Hướng", "Brier Score (Thấp=Tốt)": round(brier_base, 4), "Số kèo chọn": len(sub_tr), "Tỷ lệ thắng OOS": f"{sub_tr['y'].mean()*100:.1f}%" if len(sub_tr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_tr['ret_net'].mean():+.2f}%" if len(sub_tr) > 0 else "N/A"}
+________]
 ________# Tinh Sai so Hieu chuan Xac suat (ECE - Expected Calibration Error) qua 5 khoang xac suat
 ________ece_val = 0.0
 ________n_tot = len(df_oos)
@@ -1067,7 +1089,6 @@ ________________"Số kèo AI >= 50%": len(sub_r),
 ________________"Tỷ lệ thắng": f"{sub_r['y'].mean()*100:.1f}%" if len(sub_r) > 0 else "N/A",
 ________________"Lãi/Lỗ TB sau phí": f"{sub_r['ret_net'].mean():+.2f}%" if len(sub_r) > 0 else "N/A"
 ____________})
-________# Bao cao phan ra hieu suat OOS theo tung Nhom nganh (V10.0.5)
 ________sector_rows = list()
 ________for sec_n, grp_s in df_oos.groupby('sector'):
 ____________if len(grp_s) < 20:
@@ -1081,59 +1102,52 @@ ________________"Tỷ lệ thắng thực": f"{grp_s['y'].mean()*100:.1f}%",
 ________________"Lãi/Lỗ TB sau phí": f"{grp_s['ret_net'].mean():+.2f}%"
 ____________})
 ________sector_rows = sorted(sector_rows, key=lambda x: x["Brier Ngành"])
-________if brier <= 0.245 and prec >= 0.45 and not drift_alert:
+________beats_base = (brier <= brier_base + 0.005)
+________if brier <= 0.245 and prec >= 0.45 and beats_base and not drift_alert:
 ____________status = "ACTIVE"
 ________elif brier <= 0.27:
 ____________status = "WARNING"
 ________else:
 ____________status = "DISABLED"
-________return {"sc": last_sc, "hgb": last_hgb, "lr": last_lr, "cal": last_cal, "sel_idx": last_sel_idx, "top_patterns": last_top_patterns, "brier": round(brier, 4), "ece": ece_pct, "drift_alert": drift_alert, "drift_msg": drift_msg, "prec": round(prec * 100, 1), "status": status, "n_oos": len(df_oos), "wf_folds": wf_folds, "bucket_report": bucket_rows, "regime_report": regime_rows, "sector_report": sector_rows}
+________return {"sc": last_sc, "hgb": last_hgb, "lr": last_lr, "cal": last_cal, "sel_idx": last_sel_idx, "top_patterns": last_top_patterns, "brier": round(brier, 4), "ece": ece_pct, "drift_alert": drift_alert, "drift_msg": drift_msg, "prec": round(prec * 100, 1), "oos_mean_ret": oos_ret_hi, "status": status, "n_oos": len(df_oos), "wf_folds": wf_folds, "benchmark_report": benchmark_rows, "bucket_report": bucket_rows, "regime_report": regime_rows, "sector_report": sector_rows}
+____m2_bundle = _fit_walk_forward_horizon(df_all_2, purge_days=3)
 ____m3_bundle = _fit_walk_forward_horizon(df_all_3, purge_days=4)
 ____m10_bundle = _fit_walk_forward_horizon(df_all_10, purge_days=11)
-____if m3_bundle is None or m10_bundle is None:
+____if m2_bundle is None or m3_bundle is None or m10_bundle is None:
 ________return None
-____return {"m3": m3_bundle, "m10": m10_bundle, "n_samples": len(df_all_3), "n_tickers": len(loaded_syms), "total_universe": len(anchor_tickers), "model_version": model_version, "latest_date": latest_date}
+____return {"m2": m2_bundle, "m3": m3_bundle, "m10": m10_bundle, "n_samples": len(df_all_3), "n_tickers": len(loaded_syms), "total_universe": len(anchor_tickers), "model_version": model_version, "latest_date": latest_date}
 def predict_global_ai_probs(df_clean: pd.DataFrame, exchange: str = "HOSE") -> dict:
 ____lat_d = str(df_clean['time'].iloc[-1]) if not df_clean.empty else ""
 ____bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=lat_d)
 ____if bundle is None:
 ________record_api_status("Global_AI_Model", False, "Không đủ mẫu huấn luyện Global AI")
-________return {"p3": None, "p10": None, "ok3": False, "ok10": False, "status3": "DISABLED", "status10": "DISABLED", "brier3": None, "prec3": None, "lbl3": "⛔ AI DISABLED", "lbl10": "⛔ AI DISABLED", "model_version": MODEL_VERSION}
+________return {"p2": None, "p3": None, "p10": None, "ok2": False, "ok3": False, "ok10": False, "status2": "DISABLED", "status3": "DISABLED", "status10": "DISABLED", "brier2": None, "brier3": None, "prec3": None, "oos_ret2": 0.0, "oos_ret3": 0.0, "lbl2": "⛔ AI T+2 DISABLED", "lbl3": "⛔ AI DISABLED", "lbl10": "⛔ AI DISABLED", "model_version": MODEL_VERSION}
 ____try:
 ________df_m = _prepare_ai_feature_df(df_clean, exchange=exchange)
 ________X_lat_full = df_m[AI_FEATURES].iloc[[-1]].values
 ________if np.isnan(X_lat_full).any():
-____________return {"p3": None, "p10": None, "ok3": False, "ok10": False, "status3": "ERROR", "status10": "ERROR", "brier3": None, "prec3": None, "lbl3": "⚠️ AI FEATURE_NAN", "lbl10": "⚠️ AI FEATURE_NAN", "model_version": MODEL_VERSION}
-________m3, m10 = bundle["m3"], bundle["m10"]
-________if m3["status"] == "DISABLED":
-____________p3, ok3, lbl3 = None, False, "⛔ AI DISABLED"
-________else:
-____________X3_sub = X_lat_full[:, m3.get("sel_idx", list(range(len(AI_FEATURES))))]
-____________X3_s = m3["sc"].transform(X3_sub)
-____________p3_ens = 0.7 * float(m3["hgb"].predict_proba(X3_s).ravel()[-1]) + 0.3 * float(m3["lr"].predict_proba(X3_s).ravel()[-1])
-____________raw3 = np.array([[p3_ens]])
-____________p3_cal = float(m3["cal"].predict_proba(raw3).ravel()[-1])
-____________p3 = round(float(np.clip(p3_cal * 100.0, 8.0, 92.0)), 1)
-____________ok3 = (m3["status"] == "ACTIVE")
-____________st3_tag = "" if m3["status"] == "ACTIVE" else f" [{m3['status']}]"
-____________lbl3 = (f"🔥 {p3:.0f}% T+3" if p3 >= 65.0 else (f"🟢 {p3:.0f}% T+3" if p3 >= 55.0 else f"⚪ {p3:.0f}% T+3")) + st3_tag
-________if m10["status"] == "DISABLED":
-____________p10, ok10, lbl10 = None, False, "⛔ AI DISABLED"
-________else:
-____________X10_sub = X_lat_full[:, m10.get("sel_idx", list(range(len(AI_FEATURES))))]
-____________X10_s = m10["sc"].transform(X10_sub)
-____________p10_ens = 0.7 * float(m10["hgb"].predict_proba(X10_s).ravel()[-1]) + 0.3 * float(m10["lr"].predict_proba(X10_s).ravel()[-1])
-____________raw10 = np.array([[p10_ens]])
-____________p10_cal = float(m10["cal"].predict_proba(raw10).ravel()[-1])
-____________p10 = round(float(np.clip(p10_cal * 100.0, 8.0, 92.0)), 1)
-____________ok10 = (m10["status"] == "ACTIVE")
-____________st10_tag = "" if m10["status"] == "ACTIVE" else f" [{m10['status']}]"
-____________lbl10 = (f"🔥 {p10:.0f}% T+10" if p10 >= 65.0 else (f"🟢 {p10:.0f}% T+10" if p10 >= 55.0 else f"⚪ {p10:.0f}% T+10")) + st10_tag
+____________return {"p2": None, "p3": None, "p10": None, "ok2": False, "ok3": False, "ok10": False, "status2": "ERROR", "status3": "ERROR", "status10": "ERROR", "brier2": None, "brier3": None, "prec3": None, "oos_ret2": 0.0, "oos_ret3": 0.0, "lbl2": "⚠️ AI FEATURE_NAN", "lbl3": "⚠️ AI FEATURE_NAN", "lbl10": "⚠️ AI FEATURE_NAN", "model_version": MODEL_VERSION}
+________def _infer_one_horizon(m_b: dict, tag_h: str):
+____________if m_b["status"] == "DISABLED":
+________________return None, False, f"⛔ AI {tag_h} DISABLED"
+____________X_sub = X_lat_full[:, m_b.get("sel_idx", list(range(len(AI_FEATURES))))]
+____________X_s = m_b["sc"].transform(X_sub)
+____________p_ens = 0.7 * float(m_b["hgb"].predict_proba(X_s).ravel()[-1]) + 0.3 * float(m_b["lr"].predict_proba(X_s).ravel()[-1])
+____________p_cal = float(m_b["cal"].predict_proba(np.array([[p_ens]])).ravel()[-1])
+____________p_val = round(float(np.clip(p_cal * 100.0, 8.0, 92.0)), 1)
+____________ok_v = (m_b["status"] == "ACTIVE")
+____________st_tag = "" if m_b["status"] == "ACTIVE" else f" [{m_b['status']}]"
+____________lbl_v = (f"🔥 {p_val:.0f}% {tag_h}" if p_val >= 65.0 else (f"🟢 {p_val:.0f}% {tag_h}" if p_val >= 55.0 else f"⚪ {p_val:.0f}% {tag_h}")) + st_tag
+____________return p_val, ok_v, lbl_v
+________m2, m3, m10 = bundle["m2"], bundle["m3"], bundle["m10"]
+________p2, ok2, lbl2 = _infer_one_horizon(m2, "T+2")
+________p3, ok3, lbl3 = _infer_one_horizon(m3, "T+3")
+________p10, ok10, lbl10 = _infer_one_horizon(m10, "T+10")
 ________record_api_status("Global_AI_Model", True)
-________return {"p3": p3, "p10": p10, "ok3": ok3, "ok10": ok10, "status3": m3["status"], "status10": m10["status"], "brier3": m3["brier"], "prec3": m3["prec"], "lbl3": lbl3, "lbl10": lbl10, "model_version": MODEL_VERSION}
+________return {"p2": p2, "p3": p3, "p10": p10, "ok2": ok2, "ok3": ok3, "ok10": ok10, "status2": m2["status"], "status3": m3["status"], "status10": m10["status"], "brier2": m2["brier"], "brier3": m3["brier"], "prec3": m3["prec"], "oos_ret2": m2.get("oos_mean_ret", 0.0), "oos_ret3": m3.get("oos_mean_ret", 0.0), "lbl2": lbl2, "lbl3": lbl3, "lbl10": lbl10, "model_version": MODEL_VERSION}
 ____except Exception as e:
 ________record_api_status("Global_AI_Model", False, str(e))
-________return {"p3": None, "p10": None, "ok3": False, "ok10": False, "status3": "ERROR", "status10": "ERROR", "brier3": None, "prec3": None, "lbl3": "⚠️ AI ERROR", "lbl10": "⚠️ AI ERROR", "model_version": MODEL_VERSION}
+________return {"p2": None, "p3": None, "p10": None, "ok2": False, "ok3": False, "ok10": False, "status2": "ERROR", "status3": "ERROR", "status10": "ERROR", "brier2": None, "brier3": None, "prec3": None, "oos_ret2": 0.0, "oos_ret3": 0.0, "lbl2": "⚠️ AI ERROR", "lbl3": "⚠️ AI ERROR", "lbl10": "⚠️ AI ERROR", "model_version": MODEL_VERSION}
 def add_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
 ____df = df.copy()
 ____df['MA20'] = df['close'].rolling(window=20).mean()
@@ -2174,6 +2188,7 @@ ________last, prev = df_ma.iloc[-1], df_ma.iloc[-2]
 ________curr_p, prev_p = float(last['close']), float(prev['close'])
 ________bt = run_strategy_backtest(df_ma, beta_val=capm["beta"], exchange=exchange, lookback_bars=500)
 ________ai_res = quick_ai_next_session(df_ma, exchange=exchange)
+________ai_prob_t2 = ai_res["p2"] if ai_res["p2"] is not None else 0.0
 ________ai_prob_t3 = ai_res["p3"] if ai_res["p3"] is not None else 0.0
 ________ai_prob_t10 = ai_res["p10"] if ai_res["p10"] is not None else 0.0
 ________ai_ok, ai_lbl = ai_res["ok3"], f"{ai_res['lbl3']} | {ai_res['lbl10']}"
@@ -2212,9 +2227,9 @@ ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
 ____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
 ____________"Data_Status": chk_m["status"], "Data_Score": chk_m.get("data_score", 0), "Data_Timestamp": str(df_ma['time'].iloc[-1]),
-____________"AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
+____________"AI_Status_T2": ai_res.get("status2", "DISABLED"), "AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
 ____________"Alpha (100đ)": sig["alpha_score"], "Score_Short": sig["score_short"], "Score_Swing": sig["score_swing"],
-____________"AI_Prob_T3": ai_prob_t3, "AI_Prob_T10": ai_prob_t10, "AI_OK": ai_ok, "ROE": fund_info.get("roe"),
+____________"AI_Prob_T2": ai_prob_t2, "AI_Prob_T3": ai_prob_t3, "AI_Prob_T10": ai_prob_t10, "AI_OK": ai_ok, "ROE": fund_info.get("roe"),
 ____________"Giá hiện tại (đ)": round(curr_p, 0), "Day_Chg": ((curr_p - prev_p)/prev_p)*100,
 ____________"Vùng mua (đ)": f"{sig['ma20']:,.0f}–{round_vn_tick(sig['ma20']*1.035, exchange):,.0f}",
 ____________"Max_Buy_Short": round_vn_tick(sig['ma20']*1.035, exchange),
@@ -2346,28 +2361,29 @@ ________ah_rows = [{"Nguồn API": k, "Thành công": v["ok"], "Lỗi": v["fail"
 ________st.dataframe(pd.DataFrame(ah_rows), use_container_width=True, hide_index=True)
 ai_val_bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=str(vn_compass.get("last_time", "")))
 if ai_val_bundle:
-____m3_v, m10_v = ai_val_bundle["m3"], ai_val_bundle["m10"]
+____m2_v, m3_v, m10_v = ai_val_bundle["m2"], ai_val_bundle["m3"], ai_val_bundle["m10"]
 ____n_tk_ok = ai_val_bundle.get("n_tickers", 0)
 ____n_tk_tot = ai_val_bundle.get("total_universe", 65)
-____with st.expander(f"🧪 VALIDATION ENGINE (WALK-FORWARD 3 CỬA SỔ) — AI T+3: {m3_v['status']} (Brier {m3_v['brier']} | ECE {m3_v.get('ece', 0)}%) | AI T+10: {m10_v['status']} (Brier {m10_v['brier']} | ECE {m10_v.get('ece', 0)}%)", expanded=False):
-________st.caption(f"📊 **Tập dữ liệu huấn luyện đa ngành:** Nạp thành công **{n_tk_ok}/{n_tk_tot}** cổ phiếu trụ ({ai_val_bundle.get('n_samples', 0):,} mẫu Setup kích hoạt) — Giám sát suy giảm T+3: **{m3_v.get('drift_msg', 'OK')}**.")
-________if m3_v.get("drift_alert"):
-____________st.warning(f"⚠️ **Cảnh báo suy giảm mô hình (Model Drift):** {m3_v['drift_msg']}")
-________if m3_v.get("top_patterns"):
-____________st.info(f"🧠 **Adaptive Pattern Selection (Top 5 quy luật/đặc trưng mạnh nhất tự học trên tập Train T+3):** {', '.join(m3_v['top_patterns'])}")
+____with st.expander(f"🧪 VALIDATION ENGINE (WALK-FORWARD 3 CỬA SỔ) — AI T+2 Chiều: {m2_v['status']} (Brier {m2_v['brier']}) | AI T+3: {m3_v['status']} (Brier {m3_v['brier']}) | AI T+10: {m10_v['status']} (Brier {m10_v['brier']})", expanded=False):
+________st.caption(f"📊 **Tập dữ liệu huấn luyện đa ngành:** Nạp thành công **{n_tk_ok}/{n_tk_tot}** cổ phiếu trụ ({ai_val_bundle.get('n_samples', 0):,} mẫu Setup kích hoạt) — Giám sát suy giảm T+2: **{m2_v.get('drift_msg', 'OK')}**.")
+________if m2_v.get("drift_alert") or m3_v.get("drift_alert"):
+____________st.warning(f"⚠️ **Cảnh báo suy giảm mô hình (Model Drift):** T+2: {m2_v['drift_msg']} | T+3: {m3_v['drift_msg']}")
+________if m2_v.get("benchmark_report"):
+____________st.markdown("**0. Model Benchmark Challenger — So sánh Ngoài Mẫu (OOS) Phiên Chiều T+2 (Sau phí & trượt giá 0.60%):**")
+____________st.dataframe(pd.DataFrame(m2_v["benchmark_report"]), use_container_width=True, hide_index=True)
 ________vc1, vc2 = st.columns(2)
 ________with vc1:
-____________st.markdown("**1. Kết quả Walk-Forward 3 Cửa Sổ Độc Lập (Khung T+3):**")
-____________st.dataframe(pd.DataFrame(m3_v["wf_folds"]), use_container_width=True, hide_index=True)
-____________st.markdown("**2. Độ tin cậy Hiệu chuẩn & Lợi thế sau phí (0.60%) T+3:**")
-____________st.dataframe(pd.DataFrame(m3_v["bucket_report"]), use_container_width=True, hide_index=True)
+____________st.markdown("**1. Kết quả Walk-Forward 3 Cửa Sổ (Phiên chiều T+2):**")
+____________st.dataframe(pd.DataFrame(m2_v["wf_folds"]), use_container_width=True, hide_index=True)
+____________st.markdown("**2. Độ tin cậy Hiệu chuẩn & Lợi thế sau phí T+2 Chiều:**")
+____________st.dataframe(pd.DataFrame(m2_v["bucket_report"]), use_container_width=True, hide_index=True)
 ________with vc2:
-____________st.markdown("**3. Hiệu suất AI T+3 (>= 50%) theo Trạng Thái Thị Trường:**")
-____________st.dataframe(pd.DataFrame(m3_v["regime_report"]), use_container_width=True, hide_index=True)
-____________st.markdown("**4. Độ tin cậy Hiệu chuẩn & Lợi thế sau phí (0.60%) T+10:**")
-____________st.dataframe(pd.DataFrame(m10_v["bucket_report"]), use_container_width=True, hide_index=True)
+____________st.markdown("**3. Hiệu suất AI T+2 (>= 50%) theo Trạng Thái Thị Trường:**")
+____________st.dataframe(pd.DataFrame(m2_v["regime_report"]), use_container_width=True, hide_index=True)
+____________st.markdown("**4. Độ tin cậy Hiệu chuẩn & Lợi thế sau phí T+3:**")
+____________st.dataframe(pd.DataFrame(m3_v["bucket_report"]), use_container_width=True, hide_index=True)
 ________if m3_v.get("sector_report"):
-____________st.markdown("**5. Phân rã Kiểm định Ngoài Mẫu (OOS) theo Từng Nhóm Ngành (Khung T+3 — Xếp từ độ chính xác cao nhất):**")
+____________st.markdown("**5. Phân rã Kiểm định Ngoài Mẫu (OOS) theo Từng Nhóm Ngành (Xếp từ độ chính xác cao nhất):**")
 ____________st.dataframe(pd.DataFrame(m3_v["sector_report"]), use_container_width=True, hide_index=True)
 tab1, tab2, tab3 = st.tabs(["📊 Phân Tích Định Lượng & SEPA (Tab 1)", "🏆 Chốt Kèo Top Picks & Quét Thị Trường (Tab 2)", "📝 Nhật Ký Thực Chiến (Tab 3)"])
 with tab1:
@@ -2533,9 +2549,42 @@ ____________sim_map_t10[sym_c] = sim_10
 ____________m_stat_t3_list.append(sim_3["status"])
 ____________m_stat_t10_list.append(sim_10["status"])
 ____________trace_t3_list.append(sim_3["decision_reason"])
-____________if is_buy_cand and sim_3["status"] in ["REJECTED", "DATA_UNAVAILABLE"]:
+____________sim_2 = run_master_simulation({
+________________"symbol": sym_c,
+________________"data_status": r.get("Data_Status", "DATA_OK"),
+________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
+________________"market_status": cp_ex["status"],
+________________"market_scale": cp_ex["scale"],
+________________"market_high_vol": cp_ex.get("high_vol", False),
+________________"macro_status": macro_info["risk_level"],
+________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
+________________"news_status": n_chk["status"],
+________________"news_risk_score": n_chk.get("news_risk_score", 0),
+________________"ai_status_t2": r.get("AI_Status_T2", "DISABLED"),
+________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
+________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
+________________"prediction": {"p2": r["AI_Prob_T2"] if r.get("AI_Status_T2") != "DISABLED" else None, "p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
+________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_3, "tp_p": tp_3, "rr_ratio": rr_3},
+________________"horizon": "T2",
+________________"is_t3_rebound": is_reb_c,
+________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
+________________"model_version": MODEL_VERSION
+____________})
+____________if sim_2["status"] in ["APPROVED", "WARNING"] and float(r.get("Ret_2D", 0.0)) > 0:
+________________app_key = f"{now_log_ts[:10]}_{sym_c}_T2_APP"
+________________if not any(x.get("key") == app_key for x in st.session_state.rejected_signals):
+____________________st.session_state.rejected_signals.append({
+________________________"key": app_key, "Thời gian": now_log_ts, "Mã CP": sym_c,
+________________________"Khung": "T2", "Trạng thái": sim_2["status"], "Giá lúc phát tín hiệu": int(pc_c),
+________________________"Mẫu hình gốc": f"AI T+2: {r.get('AI_Prob_T2', 0):.0f}% | Kỳ vọng: {sim_2['expected_ret_t2']:+.2f}%",
+________________________"Lý do Master Engine từ chối": sim_2["decision_reason"]
+____________________})
+____________elif is_buy_cand and sim_3["status"] in ["REJECTED", "DATA_UNAVAILABLE"]:
+________________first_why = sim_3["rejection_reasons"][0] if sim_3.get("rejection_reasons") else "UNKNOWN"
+________________reason_bucket = first_why.split("(")[0].strip()
+________________bucket_today_cnt = sum(1 for x in st.session_state.rejected_signals if str(x.get("key", "")).startswith(now_log_ts[:10]) and reason_bucket in str(x.get("Lý do Master Engine từ chối", "")))
 ________________rec_key = f"{now_log_ts[:10]}_{sym_c}_T3"
-________________if not any(x.get("key") == rec_key for x in st.session_state.rejected_signals):
+________________if bucket_today_cnt < 1 and not any(x.get("key") == rec_key for x in st.session_state.rejected_signals):
 ____________________st.session_state.rejected_signals.append({
 ________________________"key": rec_key, "Thời gian": now_log_ts, "Mã CP": sym_c,
 ________________________"Khung": "T3", "Trạng thái": sim_3["status"], "Giá lúc phát tín hiệu": int(pc_c),

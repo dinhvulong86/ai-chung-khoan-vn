@@ -2475,8 +2475,7 @@ ________cov_pct = round((len(kq) / max(tong, 1)) * 100.0, 1)
 ________skip_cnt = max(tong - len(kq) - len(scan_errs), 0)
 ________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | Scan Coverage: {len(kq)}/{tong} mã ({cov_pct}%) | Bỏ qua (thiếu nến): {skip_cnt} | Lỗi API: {len(scan_errs)}")
 ________st.session_state.scan_kq = kq
-________st.session_
-state.scan_meta = {"total": tong, "ok": len(kq), "cov_pct": cov_pct, "skip": skip_cnt, "err": len(scan_errs), "sec": elapsed_scan}
+________st.session_state.scan_meta = {"total": tong, "ok": len(kq), "cov_pct": cov_pct, "skip": skip_cnt, "err": len(scan_errs), "sec": elapsed_scan}
 ________if not kq:
 ____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều trả về None do thiếu nến"
 ____________st.error(f"⚠️ Chi tiết quét ({len(scan_errs)}/{tong} mã vấp lỗi): {sample_err}")

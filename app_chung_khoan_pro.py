@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.2-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.2 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.2)")
-st.markdown("Phiên bản **V10.0.2 – Institutional Intelligence**: **Global Macro (US10Y & Foreign Flow) • Data Quality Score • Master Gate Lock • Decision Trace • Adaptive Pattern AI**.")
+MODEL_VERSION = "V10.0.3-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.3 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.3)")
+st.markdown("Phiên bản **V10.0.3 – Institutional Intelligence**: **Market Regime & High-Volatility Guard • T+2 Forecast Engine • Global Macro • Data Quality Score • Master Gate Lock**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -821,35 +821,39 @@ ________chk = get_stock_data_checked(idx_sym, days=350, min_bars=55)
 ________df_vn = chk["df"]
 ________if chk["status"] == "DATA_UNAVAILABLE" or df_vn.empty:
 ____________record_api_status(f"Index_{idx_sym}", False, chk["reason"])
-____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: DATA_UNAVAILABLE", "desc": f"Fail-Closed (scale = 0%): Không xác minh được {idx_name} — {chk['reason']}", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
+____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "high_vol": False, "atr_pct": 0.0, "label": f"⛔ {idx_name}: DATA_UNAVAILABLE", "desc": f"Fail-Closed (scale = 0%): Không xác minh được {idx_name} — {chk['reason']}", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
 ________df_vn, _ = merge_realtime_iboard(df_vn, idx_sym, get_auto_realtime_iboard())
 ________df_vn = add_technical_indicators(df_vn).dropna()
 ________if len(df_vn) < 25:
 ____________record_api_status("Index_" + idx_sym, False, "Thiếu nến sau khi tính chỉ báo")
-____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI CHỈ BÁO CHỈ SỐ", "desc": "Fail-Closed (scale = 0%): Thiếu dữ liệu chỉ báo thị trường.", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
+____________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "high_vol": False, "atr_pct": 0.0, "label": f"⛔ {idx_name}: LỖI CHỈ BÁO CHỈ SỐ", "desc": "Fail-Closed (scale = 0%): Thiếu dữ liệu chỉ báo thị trường.", "scale": 0.0, "mkt_ret": 0.0, "last_time": chk["last_time"]}
 ________record_api_status("Index_" + idx_sym, True)
 ________last = df_vn.iloc[-1]
 ________vn_close = float(last['close'])
 ________vn_ma20 = float(last['MA20'])
 ________vn_st = int(last['ST_Dir'])
 ________vn_adx = float(last['ADX'])
+________vn_atr_pct = round((float(last['ATR']) / max(vn_close, 1.0)) * 100.0, 2)
+________intraday_rng_pct = ((float(last['high']) - float(last['low'])) / max(vn_close, 1.0)) * 100.0
+________is_high_vol = (vn_atr_pct >= 1.65) or (intraday_rng_pct >= 2.20)
+________vol_tag = f" [⚠️ HIGH_VOLATILITY: ATR {vn_atr_pct:.2f}%]" if is_high_vol else ""
 ________mkt_ret_150 = ((df_vn['close'].iloc[-1] / df_vn['close'].iloc[-min(150, len(df_vn))]) - 1) * 100
 ________vn_prev_close = float(df_vn['close'].iloc[-2])
 ________vn_chg_pct = ((vn_close - vn_prev_close) / vn_prev_close) * 100
-________scale_cap = 0.5 if chk["status"] == "DATA_WARNING" else 1.0
+________scale_cap = 0.5 if (chk["status"] == "DATA_WARNING" or is_high_vol) else 1.0
 ________if vn_chg_pct <= -1.5:
-____________return {"status": "CRASH", "data_status": chk["status"], "label": f"🚨 BÃO THỊ TRƯỜNG: {idx_name} GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Khóa toàn bộ điểm mua mới (scale = 0%), ưu tiên giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "CRASH", "data_status": chk["status"], "high_vol": True, "atr_pct": vn_atr_pct, "label": f"🚨 BÃO THỊ TRƯỜNG: {idx_name} GIẢM SÂU {vn_chg_pct:.2f}% ({vn_close:,.2f} điểm)", "desc": "Rủi ro hệ thống cực cao — Khóa toàn bộ điểm mua mới (scale = 0%), ưu tiên giữ tiền mặt!", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________if vn_st == 1 and vn_close > vn_ma20 and vn_adx >= 20:
-____________return {"status": "BULL", "data_status": chk["status"], "label": f"🟢 LA BÀN {idx_name} [{chk['status']}]: UPTREND ({vn_close:,.2f} điểm)", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout.", "scale": min(1.0, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "BULL", "data_status": chk["status"], "high_vol": is_high_vol, "atr_pct": vn_atr_pct, "label": f"🟢 LA BÀN {idx_name} [{chk['status']}]: UPTREND ({vn_close:,.2f} điểm){vol_tag}", "desc": "Thị trường chung ủng hộ xu hướng tăng — Ưu tiên cổ phiếu Momentum/Breakout.", "scale": min(1.0, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________elif vn_st == -1 and vn_close < vn_ma20:
 ____________if vn_chg_pct >= 0.5:
-________________return {"status": "REBOUND", "data_status": chk["status"], "label": f"🟠 LA BÀN {idx_name} [{chk['status']}]: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}%)", "desc": "Nhịp hồi trong xu hướng giảm — Chỉ thăm dò tối đa 25% vốn ở các mã RS > 0.", "scale": min(0.25, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
-____________return {"status": "BEAR", "data_status": chk["status"], "label": f"🔴 LA BÀN {idx_name} [{chk['status']}]: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20)", "desc": "Thị trường điều chỉnh — Khóa mở mua mới thông thường (scale = 0%).", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+________________return {"status": "REBOUND", "data_status": chk["status"], "high_vol": is_high_vol, "atr_pct": vn_atr_pct, "label": f"🟠 LA BÀN {idx_name} [{chk['status']}]: NHỊP HỒI KỸ THUẬT ({vn_close:,.2f} điểm | +{vn_chg_pct:.2f}%){vol_tag}", "desc": "Nhịp hồi trong xu hướng giảm — Chỉ thăm dò tối đa 25% vốn ở các mã RS > 0.", "scale": min(0.25, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "BEAR", "data_status": chk["status"], "high_vol": is_high_vol, "atr_pct": vn_atr_pct, "label": f"🔴 LA BÀN {idx_name} [{chk['status']}]: RỦI RO CAO ({vn_close:,.2f} điểm | Thủng MA20){vol_tag}", "desc": "Thị trường điều chỉnh — Khóa mở mua mới thông thường (scale = 0%).", "scale": 0.0, "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ________else:
-____________return {"status": "SIDEWAY", "data_status": chk["status"], "label": f"🟡 LA BÀN {idx_name} [{chk['status']}]: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f})", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên Pullback sát hỗ trợ.", "scale": min(0.5, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
+____________return {"status": "SIDEWAY", "data_status": chk["status"], "high_vol": is_high_vol, "atr_pct": vn_atr_pct, "label": f"🟡 LA BÀN {idx_name} [{chk['status']}]: ĐI NGANG / PHÂN HÓA ({vn_close:,.2f} điểm | ADX {vn_adx:.0f}){vol_tag}", "desc": "Dòng tiền phân hóa — Giảm 50% quy mô vốn, ưu tiên Pullback sát hỗ trợ.", "scale": min(0.5, scale_cap), "mkt_ret": round(float(mkt_ret_150), 2), "last_time": chk["last_time"]}
 ____except Exception as e:
 ________record_api_status("Index_" + idx_sym, False, str(e)[:80])
-________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "label": f"⛔ {idx_name}: LỖI KẾT NỐI DỮ LIỆU", "desc": f"Fail-Closed (scale = 0%): Lỗi tải dữ liệu chỉ số — {e}", "scale": 0.0, "mkt_ret": 0.0, "last_time": None}
+________return {"status": "DATA_UNAVAILABLE", "data_status": "DATA_UNAVAILABLE", "high_vol": False, "atr_pct": 0.0, "label": f"⛔ {idx_name}: LỖI KẾT NỐI DỮ LIỆU", "desc": f"Fail-Closed (scale = 0%): Lỗi tải dữ liệu chỉ số — {e}", "scale": 0.0, "mkt_ret": 0.0, "last_time": None}
 @st.cache_data(ttl=600, show_spinner=False)
 def get_market_context_series(exchange: str = "HOSE", days: int = 550) -> pd.DataFrame:
 ____# Lay chuoi boi canh chi so dung san (VNINDEX cho HOSE, HNXINDEX cho HNX, to hop cho UPCOM)
@@ -1750,23 +1754,39 @@ ________avg_hold_days = round(float(np.mean(hold_days_list)), 1)
 ____else:
 ________win_rate, profit_factor, avg_hold_days = 0.0, 0.0, 0.0
 ____return {"total_trades": len(trades), "win_rate": win_rate, "net_profit": net_profit, "profit_factor": profit_factor, "max_dd": max_dd, "avg_hold_days": avg_hold_days, "sharpe": sharpe_ratio, "sortino": sortino_ratio, "recovery": recovery_factor, "alpha": jensen_alpha, "bars_used": n_bars, "blocked_ceil": blocked_ceil_cnt, "locked_floor": locked_floor_cnt}
-def simulate_future_scenarios(curr_p: float, atr_val: float, sl_p: float, tp_p: float, p3: float = None, p10: float = None, n_paths: int = 1000, horizon_days: int = 10) -> dict:
-____# Mo phong 1.000 kich ban duong gia tuong lai (Monte Carlo GBM ket hop xac suat Global AI & ATR thuc te)
+def simulate_future_scenarios(curr_p: float, atr_val: float, sl_p: float, tp_p: float, p3: float = None, p10: float = None, p2: float = None, n_paths: int = 1000, horizon_days: int = 10) -> dict:
+____# Mo phong 1.000 kich ban duong gia tuong lai (Monte Carlo P10/P50/P90 + Du bao phien chieu T+2 sau phi 0.60%)
 ____if curr_p <= 0:
-________return {"paths_p10": [], "paths_p50": [], "paths_p75": [], "tp_first_prob": 0.0, "sl_first_prob": 0.0, "expected_ret_10d": 0.0, "uncertainty": "HIGH"}
+________return {"paths_p10": [], "paths_p50": [], "paths_p75": [], "paths_p90": [], "tp_first_prob": 0.0, "sl_first_prob": 0.0, "expected_ret_10d": 0.0, "prob_up_t2": 0.0, "prob_loss_t2": 0.0, "expected_ret_t2": 0.0, "risk_range_t2": "0% -> 0%", "scen_probs": {"BULLISH": 0.0, "NEUTRAL": 100.0, "BEARISH": 0.0}, "uncertainty": "HIGH"}
 ____daily_vol = max(atr_val / curr_p, 0.012)
 ____ai_edge = 0.0
-____if p10 is not None:
-________ai_edge = ((p10 - 50.0) / 100.0) * 0.008
+____if p2 is not None:
+________ai_edge = ((p2 - 50.0) / 100.0) * 0.007
 ____elif p3 is not None:
 ________ai_edge = ((p3 - 50.0) / 100.0) * 0.006
+____elif p10 is not None:
+________ai_edge = ((p10 - 50.0) / 100.0) * 0.008
 ____rng = np.random.default_rng(int(curr_p) % 10000 + 42)
 ____shocks = rng.normal(loc=ai_edge - 0.5 * (daily_vol ** 2), scale=daily_vol, size=(n_paths, horizon_days))
 ____cum_rets = np.exp(np.cumsum(shocks, axis=1))
 ____price_paths = curr_p * cum_rets
 ____paths_p10 = np.percentile(price_paths, 10, axis=0).round(0).tolist()
 ____paths_p50 = np.percentile(price_paths, 50, axis=0).round(0).tolist()
-____paths_p75 = np.percentile(price_paths, 75, axis=0).round(0).tolist()
+____paths_p90 = np.percentile(price_paths, 90, axis=0).round(0).tolist()
+____# Tinh chi so du bao rieng cho phien chieu T+2 (chi so index 1) sau phi/thue/truot gia 0.60%
+____t2_prices = price_paths[:, 1] if horizon_days >= 2 else price_paths[:, -1]
+____t2_net_rets = ((t2_prices - curr_p) / curr_p) * 100.0 - 0.60
+____prob_up_t2 = round(float((t2_net_rets > 0.0).mean() * 100.0), 1)
+____prob_loss_t2 = round(float((t2_net_rets <= 0.0).mean() * 100.0), 1)
+____expected_ret_t2 = round(float(np.median(t2_net_rets)), 2)
+____t2_p10_ret = round(float(np.percentile(t2_net_rets, 10)), 1)
+____t2_p90_ret = round(float(np.percentile(t2_net_rets, 90)), 1)
+____risk_range_t2 = f"{t2_p10_ret:+.1f}% đến {t2_p90_ret:+.1f}%"
+____# Tinh xac suat 3 kich ban BULLISH / NEUTRAL / BEARISH tai T+10
+____end_rets = ((price_paths[:, -1] - curr_p) / curr_p) * 100.0
+____p_bull = round(float((end_rets >= 3.0).mean() * 100.0), 1)
+____p_bear = round(float((end_rets <= -3.0).mean() * 100.0), 1)
+____p_neut = round(max(0.0, 100.0 - p_bull - p_bear), 1)
 ____tp_first, sl_first = 0, 0
 ____for path in price_paths:
 ________hit_tp = np.where(path >= tp_p)[0]
@@ -1777,14 +1797,19 @@ ________if t_sl <= t_tp and t_sl < 999:
 ____________sl_first += 1
 ________elif t_tp < t_sl and t_tp < 999:
 ____________tp_first += 1
-____spread_pct = ((paths_p75[-1] - paths_p10[-1]) / curr_p) * 100.0
-____unc_lvl = "LOW" if spread_pct < 12.0 else ("MEDIUM" if spread_pct < 22.0 else "HIGH")
+____spread_pct = ((paths_p90[-1] - paths_p10[-1]) / curr_p) * 100.0
+____unc_lvl = "LOW" if spread_pct < 16.0 else ("MEDIUM" if spread_pct < 28.0 else "HIGH")
 ____exp_ret = round(((paths_p50[-1] - curr_p) / curr_p) * 100.0, 2)
 ____return {
-________"paths_p10": paths_p10, "paths_p50": paths_p50, "paths_p75": paths_p75,
+________"paths_p10": paths_p10, "paths_p50": paths_p50, "paths_p75": paths_p90, "paths_p90": paths_p90,
 ________"tp_first_prob": round((tp_first / n_paths) * 100.0, 1),
 ________"sl_first_prob": round((sl_first / n_paths) * 100.0, 1),
 ________"expected_ret_10d": exp_ret,
+________"prob_up_t2": prob_up_t2,
+________"prob_loss_t2": prob_loss_t2,
+________"expected_ret_t2": expected_ret_t2,
+________"risk_range_t2": risk_range_t2,
+________"scen_probs": {"BULLISH": p_bull, "NEUTRAL": p_neut, "BEARISH": p_bear},
 ________"uncertainty": unc_lvl
 ____}
 def evaluate_portfolio_risk(symbol: str, nav_total: float) -> dict:
@@ -1825,16 +1850,18 @@ ____if already_held:
 ________flags.append(f"Mã {sym} đã có vị thế đang mở trong Sổ cái Tab 3 — Chỉ gia tăng khi có lãi đệm")
 ____return {"open_risk_pct": open_risk_pct, "sector_pct": sector_pct, "already_held": already_held, "scale_cap": scale_cap, "flags": flags, "open_count": len(open_syms)}
 def run_master_simulation(simulation_input: dict) -> dict:
-____# Cong kiem soat 9 buoc duy nhat cho toan bo he thong (V10.0.2 Standard)
+____# Cong kiem soat 9 buoc duy nhat cho toan bo he thong (V10.0.3 Standard: Khoa cung DATA_UNAVAILABLE + Co HIGH_VOLATILITY + T+2)
 ____sym = simulation_input.get("symbol", "")
 ____d_stat = simulation_input.get("data_status", "UNTRUSTED")
 ____d_ts = simulation_input.get("data_timestamp", None)
 ____mkt_stat = simulation_input.get("market_status", "DATA_UNAVAILABLE")
 ____mkt_scale = float(simulation_input.get("market_scale", 0.0))
+____mkt_high_vol = bool(simulation_input.get("market_high_vol", False))
 ____mac_stat = simulation_input.get("macro_status", "DATA_UNAVAILABLE")
 ____mac_score = int(simulation_input.get("macro_risk_score", -50))
 ____news_stat = simulation_input.get("news_status", "NEUTRAL")
 ____news_score = int(simulation_input.get("news_risk_score", 0))
+____ai_st2 = simulation_input.get("ai_status_t2", simulation_input.get("ai_status_t3", "DISABLED"))
 ____ai_st3 = simulation_input.get("ai_status_t3", "DISABLED")
 ____ai_st10 = simulation_input.get("ai_status_t10", "DISABLED")
 ____pred = simulation_input.get("prediction", {})
@@ -1848,49 +1875,58 @@ ____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"]:
 ________rejections.append("Dữ liệu lịch sử không đáng tin cậy (DATA_UNAVAILABLE)")
 ____elif d_stat in ["DATA_WARNING", "DEGRADED"]:
 ________risk_flags.append("Dữ liệu lịch sử có độ trễ hoặc thiếu trường phụ (DATA_WARNING)")
-____# Buoc 3: Kiem tra trang thai thi truong
+____# Buoc 3: Kiem tra trang thai thi truong & Bien dong cao (HIGH_VOLATILITY)
 ____if mkt_stat in ["DATA_UNAVAILABLE", "CRASH"]:
 ________rejections.append(f"Thị trường chung ở trạng thái {mkt_stat} (Khóa giao dịch)")
 ____elif mkt_scale <= 0.0 and not is_reb:
 ________rejections.append(f"Xu hướng thị trường chung xấu ({mkt_stat}, scale = 0%)")
-____# Buoc 4: Kiem tra Macro Risk (Ket hop trang thai & Macro_Risk_Score -100..+100)
-____if (mac_stat in ["DATA_UNAVAILABLE", "HIGH_RISK"] or mac_score <= -40) and mkt_stat != "BULL":
+____if mkt_high_vol:
+________risk_flags.append("Biến động chỉ số cao (HIGH_VOLATILITY — Giới hạn tối đa 50% NAV)")
+____# Buoc 4: Kiem tra Macro Risk (Khoa cung DATA_UNAVAILABLE, khong ngoai le BULL)
+____if mac_stat == "DATA_UNAVAILABLE":
+________rejections.append("Thiếu dữ liệu vĩ mô trọng yếu (DATA_UNAVAILABLE — Khóa giải ngân)")
+____elif (mac_stat == "HIGH_RISK" or mac_score <= -40) and mkt_stat != "BULL":
 ________rejections.append(f"Rủi ro vĩ mô 3 tầng cao ({mac_stat} | Macro Score: {mac_score:+d}/100)")
-____elif mac_stat == "CAUTION" or mac_score < 0:
+____elif mac_stat == "CAUTION" or mac_score < 0 or mac_stat == "HIGH_RISK":
 ________risk_flags.append(f"Vĩ mô thận trọng (Macro Score: {mac_score:+d}/100 — Giới hạn tối đa 50% NAV)")
-____# Buoc 5: Kiem tra News Risk (Tach biet News_Risk_Score -100..+100)
+____# Buoc 5: Kiem tra News Risk
 ____if news_stat == "BAD" or news_score <= -50:
 ________rejections.append(f"Rủi ro tin tức doanh nghiệp tiêu cực (News Score: {news_score:+d}/100)")
 ____elif news_score < 0:
 ________risk_flags.append(f"Tin tức doanh nghiệp cần lưu ý (News Score: {news_score:+d}/100)")
-____# Buoc 6: Kiem tra trang thai mo hinh AI (Khong bao gio chap nhan DISABLED/ERROR)
-____target_ai_st = ai_st3 if horizon == "T3" else ai_st10
+____# Buoc 6: Kiem tra trang thai mo hinh AI
+____target_ai_st = ai_st2 if horizon == "T2" else (ai_st3 if horizon == "T3" else ai_st10)
 ____if target_ai_st in ["DISABLED", "ERROR"]:
 ________rejections.append(f"Mô hình AI khung {horizon} không khả dụng ({target_ai_st})")
 ____elif target_ai_st == "WARNING":
 ________risk_flags.append(f"Mô hình AI khung {horizon} đang ở trạng thái WARNING (Giảm tỷ trọng)")
 ____# Buoc 7: Kiem tra chat luong du bao & R:R
+____p2_val = pred.get("p2")
 ____p3_val = pred.get("p3")
 ____p10_val = pred.get("p10")
 ____rr_val = float(risk_m.get("rr_ratio", 0.0))
-____if horizon == "T3" and (p3_val is None or p3_val < 50.0):
+____if horizon == "T2":
+________p2_eff = p2_val if p2_val is not None else p3_val
+________if p2_eff is None or p2_eff < 50.0:
+____________rejections.append(f"Xác suất AI T+2 chưa đạt ngưỡng ({p2_eff if p2_eff is not None else 'N/A'}% < 50%)")
+____elif horizon == "T3" and (p3_val is None or p3_val < 50.0):
 ________rejections.append(f"Xác suất AI T+3 chưa đạt ngưỡng thực chiến ({p3_val if p3_val is not None else 'N/A'}% < 50%)")
 ____elif horizon == "T10" and (p10_val is None or p10_val < 40.0):
 ________rejections.append(f"Xác suất AI T+10 chưa đạt ngưỡng sóng ({p10_val if p10_val is not None else 'N/A'}% < 40%)")
 ____if rr_val < 1.3:
 ________rejections.append(f"Tỷ lệ Lợi nhuận/Rủi ro thấp (R:R {rr_val}:1 < 1.3:1)")
-____# Buoc 8: Tong hop kich ban tuong lai & muc do bat dinh
+____# Buoc 8: Tong hop kich ban tuong lai & du bao T+2
 ____sim_mc = simulate_future_scenarios(
 ________curr_p=float(risk_m.get("curr_p", 0.0)),
 ________atr_val=float(risk_m.get("atr_val", 0.0)),
 ________sl_p=float(risk_m.get("sl_p", 0.0)),
 ________tp_p=float(risk_m.get("tp_p", 0.0)),
-________p3=p3_val, p10=p10_val
+________p3=p3_val, p10=p10_val, p2=p2_val
 ____)
 ____if sim_mc["uncertainty"] == "HIGH":
 ________risk_flags.append("Độ biến động tương lai cao (Uncertainty: HIGH)")
-____# Buoc 9: Quyet dinh cuoi cung & ty trong von (Chuan 4 trang thai V10.0.1 + Decision Trace)
-____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"] or mkt_stat == "DATA_UNAVAILABLE" or (mac_stat == "DATA_UNAVAILABLE" and mkt_stat != "BULL"):
+____# Buoc 9: Quyet dinh cuoi cung & ty trong von (Chuan 4 trang thai V10.0.3 + Decision Trace)
+____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"] or mkt_stat == "DATA_UNAVAILABLE" or mac_stat == "DATA_UNAVAILABLE":
 ________status = "DATA_UNAVAILABLE"
 ________scale = 0.0
 ________scenario = "NEUTRAL"
@@ -1902,7 +1938,7 @@ ________scenario = "BEARISH" if mkt_stat in ["BEAR", "CRASH"] else "NEUTRAL"
 ________decision_reason = "REJECTED: " + " | ".join(rejections)
 ____else:
 ________scale = 0.25 if (mkt_scale <= 0.0 and is_reb) else mkt_scale
-________if mac_stat == "CAUTION":
+________if mac_stat in ["CAUTION", "HIGH_RISK"] or mkt_high_vol:
 ____________scale = min(scale, 0.5)
 ________if target_ai_st == "WARNING" or d_stat in ["DATA_WARNING", "DEGRADED"]:
 ____________scale = min(scale, 0.5)
@@ -1924,14 +1960,17 @@ ________"status": status,
 ________"scale": scale,
 ________"scenario": scenario,
 ________"horizon": horizon,
-________"probabilities": {"p3": p3_val, "p10": p10_val, "tp_first": sim_mc["tp_first_prob"], "sl_first": sim_mc["sl_first_prob"]},
+________"probabilities": {"p2": p2_val, "p3": p3_val, "p10": p10_val, "tp_first": sim_mc["tp_first_prob"], "sl_first": sim_mc["sl_first_prob"], "prob_up_t2": sim_mc["prob_up_t2"], "prob_loss_t2": sim_mc["prob_loss_t2"]},
 ________"expected_return": sim_mc["expected_ret_10d"],
+________"expected_ret_t2": sim_mc["expected_ret_t2"],
+________"risk_range_t2": sim_mc["risk_range_t2"],
+________"scen_probs": sim_mc["scen_probs"],
 ________"uncertainty": sim_mc["uncertainty"],
 ________"mc_paths": sim_mc,
 ________"risk_flags": risk_flags,
 ________"rejection_reasons": rejections,
 ________"decision_reason": decision_reason,
-________"gate_version": "GATE_V10.0.1",
+________"gate_version": "GATE_V10.0.3",
 ________"model_version": m_ver,
 ________"data_timestamp": d_ts
 ____}
@@ -2012,6 +2051,7 @@ ________"data_status": chk_data["status"],
 ________"data_timestamp": str(df_clean['time'].iloc[-1]),
 ________"market_status": vn_regime["status"],
 ________"market_scale": vn_regime["scale"],
+________"market_high_vol": vn_regime.get("high_vol", False),
 ________"macro_status": macro_info["risk_level"],
 ________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________"news_status": news_info["status"],
@@ -2164,9 +2204,12 @@ ________else:
 ____________streak_gain = 0.0
 ____________streak_range = "-"
 ____________streak_lbl = "0P"
+________p_2d_ago = float(df_ma['close'].iloc[-3]) if len(df_ma) >= 3 else prev_p
+________ret_2d = round(((curr_p - p_2d_ago) / max(p_2d_ago, 1.0)) * 100.0, 2)
 ________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "➖ Chưa"))
 ________return {
 ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
+____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
 ____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
 ____________"Data_Status": chk_m["status"], "Data_Score": chk_m.get("data_score", 0), "Data_Timestamp": str(df_ma['time'].iloc[-1]),
 ____________"AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),

@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.0-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.0 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.0)")
-st.markdown("Phiên bản hoàn chỉnh **V10.0.0 – Institutional Intelligence**: **Data Integrity • Master Simulation Gate • Adaptive Pattern AI • Validation Engine • Conservative Backtest 500P • Portfolio Risk & Event Ledger**.")
+MODEL_VERSION = "V10.0.1-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.1 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.1)")
+st.markdown("Phiên bản **V10.0.1 – Institutional Intelligence**: **Data Quality Score • Master Gate Lock • Decision Trace • Adaptive Pattern AI • Validation Engine**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()

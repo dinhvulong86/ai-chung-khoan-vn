@@ -2581,6 +2581,27 @@ ________________"is_t3_rebound": False,
 ________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
 ________________"model_version": MODEL_VERSION
 ____________})
+____________sim_2 = run_master_simulation({
+________________"symbol": sym_c,
+________________"data_status": r.get("Data_Status", "DATA_OK"),
+________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
+________________"market_status": cp_ex["status"],
+________________"market_scale": cp_ex["scale"],
+________________"market_high_vol": cp_ex.get("high_vol", False),
+________________"macro_status": macro_info["risk_level"],
+________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
+________________"news_status": n_chk["status"],
+________________"news_risk_score": n_chk.get("news_risk_score", 0),
+________________"ai_status_t2": r.get("AI_Status_T2", "DISABLED"),
+________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
+________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
+________________"prediction": {"p2": r["AI_Prob_T2"] if r.get("AI_Status_T2") != "DISABLED" else None, "p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
+________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_3, "tp_p": tp_3, "rr_ratio": rr_3},
+________________"horizon": "T2",
+________________"is_t3_rebound": is_reb_c,
+________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
+________________"model_version": MODEL_VERSION
+____________})
 ____________sim_map_t2[sym_c] = sim_2
 ____________sim_map_t3[sym_c] = sim_3
 ____________sim_map_t10[sym_c] = sim_10

@@ -2,7 +2,7 @@ raw_code = r"""
 import streamlit as st
 import pandas as pd
 import numpy as np
-import requests 
+import requests  
 import yfinance as yf
 from datetime import datetime, timedelta, timezone
 from sklearn.preprocessing import StandardScaler
@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.1-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.1 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.1)")
-st.markdown("Phiên bản **V10.0.1 – Institutional Intelligence**: **Data Quality Score • Master Gate Lock • Decision Trace • Adaptive Pattern AI • Validation Engine**.")
+MODEL_VERSION = "V10.0.2-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.2 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.2)")
+st.markdown("Phiên bản **V10.0.2 – Institutional Intelligence**: **Global Macro (US10Y & Foreign Flow) • Data Quality Score • Master Gate Lock • Decision Trace • Adaptive Pattern AI**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -604,28 +604,34 @@ ________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1), "idx_sym":
 ____except Exception:
 ________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
 @st.cache_data(ttl=900, show_spinner=False)
-def get_global_macro_regime() -> dict:
+def get_global_macro_regime(nn_total_bil: float = 0.0, nn_source_cnt: int = 0) -> dict:
 ____macro = {
 ________"dxy": 0.0, "dxy_chg": 0.0,
+________"us10y": 0.0, "us10y_chg": 0.0,
 ________"sp500_chg": 0.0,
 ________"nikkei_chg": 0.0, "hsi_chg": 0.0,
 ________"usdvnd": 0.0, "usdvnd_chg": 0.0,
 ________"oil": 0.0, "oil_chg": 0.0,
 ________"gold": 0.0, "gold_chg": 0.0,
+________"nn_total_bil": round(float(nn_total_bil), 1),
+________"nn_source_cnt": int(nn_source_cnt),
 ________"macro_risk_score": -100,
 ________"data_status": "DATA_UNAVAILABLE",
 ________"stale_sources": list(),
+________"last_updated": "",
 ________"risk_level": "DATA_UNAVAILABLE",
 ________"geo_alerts": list(), "vn_alerts": list(),
 ________"summary": "Đang kiểm tra tính toàn vẹn dữ liệu vĩ mô..."
 ____}
 ____tickers = {
-________"dxy": "DX-Y.NYB", "sp500": "^GSPC",
+________"dxy": "DX-Y.NYB", "us10y": "^TNX",
+________"sp500": "^GSPC",
 ________"nikkei": "^N225", "hsi": "^HSI",
 ________"usdvnd": "VND=X",
 ________"oil": "BZ=F", "gold": "GC=F"
 ____}
 ____now_utc = datetime.now(timezone.utc)
+____macro["last_updated"] = (now_utc + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M")
 ____fresh_map = {}
 ____for k, tk in tickers.items():
 ________try:
@@ -647,7 +653,7 @@ ____________________fresh_map[k] = False
 ____________________record_api_status(f"Macro_{k.upper()}", False, "Giá đóng cửa <= 0")
 ____________________continue
 ________________chg = ((c_now - c_prev) / c_prev) * 100.0
-________________if k in ("dxy", "oil", "gold"):
+________________if k in ("dxy", "us10y", "oil", "gold"):
 ____________________macro[k] = round(c_now, 2)
 ________________elif k == "usdvnd":
 ____________________macro[k] = round(c_now, 0)
@@ -701,19 +707,22 @@ ____________record_api_status("RSS_VN_Business", False, f"HTTP {res_v.status_cod
 ____except Exception as e:
 ________record_api_status("RSS_VN_Business", False, str(e)[:80])
 ____core_ok = fresh_map.get("usdvnd", False) and fresh_map.get("dxy", False)
-____aux_cnt = sum(1 for k in ("sp500", "nikkei", "hsi", "oil", "gold") if fresh_map.get(k, False))
-____if not core_ok or aux_cnt < 2:
+____aux_cnt = sum(1 for k in ("us10y", "sp500", "nikkei", "hsi", "oil", "gold") if fresh_map.get(k, False))
+____if not core_ok or aux_cnt < 3:
 ________macro["data_status"] = "DATA_UNAVAILABLE"
 ________macro["risk_level"] = "DATA_UNAVAILABLE"
 ________miss_note = f" | Nguồn trễ/lỗi: {', '.join(macro['stale_sources'])}" if macro["stale_sources"] else ""
-________macro["summary"] = f"⛔ DATA_UNAVAILABLE (Vĩ mô): Thiếu nguồn thiết yếu USD/VND hoặc DXY{miss_note} — Khóa giải ngân mới!"
+________macro["summary"] = f"⛔ DATA_UNAVAILABLE (Vĩ mô): Thiếu nguồn thiết yếu USD/VND, DXY hoặc dữ liệu quốc tế ({aux_cnt}/6){miss_note} — Khóa giải ngân mới!"
 ________return macro
-____macro["data_status"] = "DATA_WARNING" if (aux_cnt < 4 or len(macro["stale_sources"]) > 0) else "DATA_OK"
+____macro["data_status"] = "DATA_WARNING" if (aux_cnt < 5 or len(macro["stale_sources"]) > 0 or nn_source_cnt < 10) else "DATA_OK"
 ____risk_pts = 0
 ____reasons = []
 ____if macro["dxy"] >= 106.0 or macro["dxy_chg"] >= 0.75:
 ________risk_pts += 2
 ________reasons.append(f"DXY tăng nóng ({macro['dxy']} | {macro['dxy_chg']:+.2f}%)")
+____if macro["us10y"] >= 4.50 or macro["us10y_chg"] >= 2.5:
+________risk_pts += 2
+________reasons.append(f"Lợi suất US10Y căng ({macro['us10y']}% | {macro['us10y_chg']:+.2f}%)")
 ____if macro["usdvnd_chg"] >= 0.35:
 ________risk_pts += 2
 ________reasons.append(f"Tỷ giá USD/VND căng ({macro['usdvnd']:,.0f}đ | {macro['usdvnd_chg']:+.2f}%)")
@@ -726,33 +735,43 @@ ________reasons.append(f"Châu Á giảm sâu (Nikkei {macro['nikkei_chg']:+.1f}
 ____if abs(macro["oil_chg"]) >= 4.5:
 ________risk_pts += 1
 ________reasons.append(f"Dầu Brent biến động mạnh ({macro['oil_chg']:+.2f}%)")
+____if nn_source_cnt >= 10 and macro["nn_total_bil"] <= -600.0:
+________risk_pts += 2
+________reasons.append(f"Khối ngoại bán ròng mạnh toàn sàn ({macro['nn_total_bil']:+,.0f} tỷ)")
+____elif nn_source_cnt >= 10 and macro["nn_total_bil"] <= -250.0:
+________risk_pts += 1
+________reasons.append(f"Khối ngoại bán ròng ({macro['nn_total_bil']:+,.0f} tỷ)")
 ____if len(macro["geo_alerts"]) >= 2:
 ________risk_pts += 2
 ________reasons.append(f"Tin địa chính trị nóng ({len(macro['geo_alerts'])} tin)")
 ____# Quy doi Macro_Risk_Score ve thang chuan -100 (cuc ky rui ro) den +100 (thuan loi toi da)
 ____pos_bonus = 0
 ____if macro["dxy"] > 0 and macro["dxy"] < 103.5 and macro["dxy_chg"] <= 0:
-________pos_bonus += 15
+________pos_bonus += 12
+____if macro["us10y"] > 0 and macro["us10y"] < 4.10 and macro["us10y_chg"] <= 0:
+________pos_bonus += 10
 ____if macro["usdvnd_chg"] <= 0:
 ________pos_bonus += 15
 ____if macro["sp500_chg"] >= 0.5:
-________pos_bonus += 15
+________pos_bonus += 12
 ____if macro["nikkei_chg"] >= 0.3 and macro["hsi_chg"] >= 0.3:
-________pos_bonus += 10
-____raw_macro_score = 35 + pos_bonus - (risk_pts * 22) - (15 if macro["data_status"] == "DATA_WARNING" else 0)
+________pos_bonus += 8
+____if nn_source_cnt >= 10 and macro["nn_total_bil"] >= 200.0:
+________pos_bonus += 12
+____raw_macro_score = 35 + pos_bonus - (risk_pts * 20) - (12 if macro["data_status"] == "DATA_WARNING" else 0)
 ____macro["macro_risk_score"] = int(np.clip(raw_macro_score, -100, 100))
-____warn_suffix = f" [⚠️ {macro['data_status']}: thiếu {5 - aux_cnt} nguồn phụ]" if macro["data_status"] == "DATA_WARNING" else ""
+____warn_suffix = f" [⚠️ {macro['data_status']}]" if macro["data_status"] == "DATA_WARNING" else ""
 ____score_tag = f" [Macro Score: {macro['macro_risk_score']:+d}/100]"
 ____if risk_pts >= 3 or macro["macro_risk_score"] <= -40:
 ________macro["risk_level"] = "HIGH_RISK"
 ________macro["summary"] = "🚨 RỦI RO VĨ MÔ 3 TẦNG CAO: " + " | ".join(reasons) + score_tag + warn_suffix
 ____elif risk_pts >= 1 or macro["data_status"] == "DATA_WARNING" or macro["macro_risk_score"] < 0:
 ________macro["risk_level"] = "CAUTION"
-________c_txt = " | ".join(reasons) if reasons else "Thiếu một phần dữ liệu phụ trợ quốc tế"
+________c_txt = " | ".join(reasons) if reasons else "Thiếu một phần dữ liệu phụ trợ quốc tế/khối ngoại"
 ________macro["summary"] = f"⚠️ VĨ MÔ THẬN TRỌNG: {c_txt}{score_tag}{warn_suffix}"
 ____else:
 ________macro["risk_level"] = "NORMAL"
-________macro["summary"] = f"🟢 VĨ MÔ 3 TẦNG (DATA_OK) ỔN ĐỊNH{score_tag}: Tỷ giá, DXY & tâm lý khu vực tích cực."
+________macro["summary"] = f"🟢 VĨ MÔ 3 TẦNG ({macro['data_status']}) ỔN ĐỊNH{score_tag}: Tỷ giá, DXY, US10Y & dòng vốn ngoại tích cực."
 ____return macro
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_stock_news_sentiment(symbol: str) -> dict:
@@ -2250,15 +2269,30 @@ with col_cp2:
 ____if hnx_compass["status"] == "BULL": st.success(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 ____elif hnx_compass["status"] in ["BEAR", "CRASH"]: st.error(f"{hnx_compass['label']} — {hnx_compass['desc']}")
 ____else: st.warning(f"{hnx_compass['label']} — {hnx_compass['desc']}")
-macro_info = get_global_macro_regime()
-with st.expander(f"🌍 RADAR VĨ MÔ 3 TẦNG (MỸ – CHÂU Á – VIỆT NAM) — {macro_info['summary']}", expanded=(macro_info["risk_level"] == "HIGH_RISK")):
-____mc1, mc2, mc3, mc4, mc5, mc6 = st.columns(6)
+tot_nn_vnd = 0.0
+nn_valid_cnt = 0
+if iboard_dict:
+____for _sym_k, _v_d in iboard_dict.items():
+________if len(_sym_k) == 3 and _sym_k not in ("VNINDEX", "HNXINDEX"):
+____________p_ref = float(_v_d.get("close") or 0)
+____________if p_ref > 0 and p_ref < 1000.0:
+________________p_ref *= 1000.0
+____________nn_net_sh = float(_v_d.get("nn_net") or 0)
+____________if p_ref > 0 and (float(_v_d.get("nn_mua") or 0) > 0 or float(_v_d.get("nn_ban") or 0) > 0):
+________________tot_nn_vnd += nn_net_sh * p_ref
+________________nn_valid_cnt += 1
+tot_nn_bil_now = round(tot_nn_vnd / 1e9, 1)
+macro_info = get_global_macro_regime(nn_total_bil=tot_nn_bil_now, nn_source_cnt=nn_valid_cnt)
+with st.expander(f"🌍 RADAR VĨ MÔ 3 TẦNG (MỸ – CHÂU Á – VIỆT NAM) — {macro_info['summary']}", expanded=(macro_info["risk_level"] in ["HIGH_RISK", "DATA_UNAVAILABLE"])):
+____mc1, mc2, mc3, mc4, mc5, mc6, mc7 = st.columns(7)
 ____mc1.metric("USD Index (DXY)", f"{macro_info['dxy']}", f"{macro_info['dxy_chg']:+.2f}%", delta_color="inverse")
-____mc2.metric("Tỷ giá USD/VND", f"{macro_info['usdvnd']:,.0f} đ", f"{macro_info['usdvnd_chg']:+.2f}%", delta_color="inverse")
-____mc3.metric("Mỹ (S&P 500)", "Phiên gần nhất", f"{macro_info['sp500_chg']:+.2f}%")
-____mc4.metric("Châu Á (Nikkei / HSI)", f"NK {macro_info['nikkei_chg']:+.2f}%", f"HSI {macro_info['hsi_chg']:+.2f}%")
-____mc5.metric("Dầu Brent (USD)", f"{macro_info['oil']}", f"{macro_info['oil_chg']:+.2f}%", delta_color="off")
-____mc6.metric("Vàng TG (USD/oz)", f"{macro_info['gold']:,.1f}", f"{macro_info['gold_chg']:+.2f}%", delta_color="off")
+____mc2.metric("Trái phiếu US10Y", f"{macro_info['us10y']}%", f"{macro_info['us10y_chg']:+.2f}%", delta_color="inverse")
+____mc3.metric("Tỷ giá USD/VND", f"{macro_info['usdvnd']:,.0f} đ", f"{macro_info['usdvnd_chg']:+.2f}%", delta_color="inverse")
+____mc4.metric("Khối ngoại Toàn sàn", f"{macro_info['nn_total_bil']:+,.1f} tỷ", f"Từ {macro_info['nn_source_cnt']} mã RT", delta_color="normal")
+____mc5.metric("Mỹ & Châu Á", f"S&P {macro_info['sp500_chg']:+.2f}%", f"NK {macro_info['nikkei_chg']:+.1f}% | HSI {macro_info['hsi_chg']:+.1f}%", delta_color="off")
+____mc6.metric("Dầu Brent (USD)", f"{macro_info['oil']}", f"{macro_info['oil_chg']:+.2f}%", delta_color="off")
+____mc7.metric("Vàng TG (USD/oz)", f"{macro_info['gold']:,.1f}", f"{macro_info['gold_chg']:+.2f}%", delta_color="off")
+____st.caption(f"🕒 **Cập nhật vĩ mô:** {macro_info.get('last_updated', 'N/A')} | **Trạng thái nguồn:** `{macro_info.get('data_status', 'UNKNOWN')}`")
 ____if macro_info["geo_alerts"]:
 ________st.error("🌐 **Tin nóng Thế giới & Địa chính trị:** " + " • ".join(macro_info["geo_alerts"]))
 ____if macro_info["vn_alerts"]:

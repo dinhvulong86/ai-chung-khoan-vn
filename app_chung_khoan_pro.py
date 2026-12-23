@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.5-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.5 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.5)")
-st.markdown("Phiên bản **V10.0.5 – Institutional Intelligence**: **Row 3 T+2 Continuation AI • Survivorship-Bias Guard • Label Audit • Model Benchmark • Master Gate Lock**.")
+MODEL_VERSION = "V10.0.6-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.6 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.6)")
+st.markdown("Phiên bản **V10.0.6 – Institutional Intelligence**: **High-Speed Scan & Coverage • Row 3 T+2 Continuation AI • Model Benchmark • Global Macro • Master Gate Lock**.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -526,17 +526,19 @@ ____________'volume': vol_tt if vol_tt > 0 else 0.0
 ________}])
 ________df = pd.concat([df, new_row], ignore_index=True)
 ____return df, rt
-HOSE_KNOWN = {'ACB','AGR','ANV','ASM','BCG','BCM','BID','BMP','BSI','BVH','BWE','CII','CMG','CNG','CTD','CTG','CTR','CTS','DBC','DCM','DGC','DGW','DIG','DPM','DRC','DXG','DXS','EIB','ELC','EVF','FCN','FPT','FRT','FTS','GAS','GEG','GEX','GMD','GVR','HAG','HAH','HCM','HDB','HDC','HDG','HHV','HPG','HSG','HT1','HVN','IMP','KBC','KDC','KDH','KLB','KOS','KSB','LCG','LPB','MBB','MSB','MSH','MSN','MWG','NAB','NKG','NLG','NT2','NVL','OCB','ORS','PAN','PC1','PDR','PET','PHR','PLX','PNJ','POW','PTB','PVD','PVT','REE','SAB','SBT','SCS','SHB','SHI','SIP','SJS','SSB','SSI','STB','SZC','TCB','TCH','TCM','TIP','TPB','VCB','VCG','VCI','VGC','VHC','VHM','VIB','VIC','VIX','VJC','VND','VNM','VOS','VPB','VPI','VRE','VSC','VTP'}
-HNX_KNOWN = {'BVS','CEO','DTD','DXP','HUT','IDC','IDJ','L14','L18','LAS','LHC','MBS','NBC','NDN','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'}
-UPCOM_KNOWN = {'AAH','AAS','AAV','ABB','ABI','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC'}
+HOSE_KNOWN = {'AAA','AAM','AAT','ABR','ABS','ABT','ACB','ACC','ACG','ACL','ADG','ADP','ADS','AGG','AGM','AGR','ANV','APG','APH','ASG','ASM','ASP','AST','BAF','BBC','BCE','BCG','BCM','BFC','BHN','BIC','BID','BKG','BMC','BMI','BMP','BRC','BSI','BTP','BTT','BVH','BWE','C32','C47','CCI','CCL','CDC','CHP','CIG','CII','CKG','CLC','CLL','CLW','CMG','CMV','CMX','CNG','COM','CRC','CRE','CSM','CSV','CTD','CTF','CTG','CTI','CTR','CTS','CVT','D2D','DAH','DAT','DBC','DBD','DBT','DC4','DCL','DCM','DGC','DGW','DHA','DHC','DHG','DHM','DIG','DLG','DMC','DPG','DPM','DPR','DQC','DRC','DRH','DRL','DSN','DTA','DTL','DTT','DVP','DXG','DXS','DXV','EIB','ELC','EMC','EVE','EVF','EVG','FCM','FCN','FDC','FIR','FIT','FMC','FPT','FRT','FTS','GAS','GDT','GEG','GEX','GIL','GMC','GMD','GMH','GSP','GTA','GVR','HAG','HAH','HAI','HAP','HAR','HAS','HAX','HBC','HCD','HCM','HDB','HDC','HDG','HHP','HHS','HHV','HID','HII','HMC','HNA','HNG','HPG','HPX','HQC','HRC','HSG','HSL','HT1','HTG','HTI','HTL','HTN','HTV','HU1','HU3','HUB','HVH','HVN','HVX','ICT','IDI','IJC','ILB','IMP','ITA','ITC','ITD','JVC','KBC','KDC','KDH','KHG','KHP','KMR','KOS','KPF','KSB','L10','LAF','LBM','LCG','LCM','LDG','LEC','LGC','LGL','LHG','LIX','LM8','LPB','LSS','MBB','MCM','MCP','MDG','MHC','MIG','MSB','MSH','MSN','MWG','NAF','NAV','NBB','NCT','NHA','NHH','NHT','NKG','NLG','NNC','NO1','NSC','NT2','NTL','NVL','NVT','OCB','OGC','OPC','ORS','PAC','PAN','PC1','PDN','PDR','PET','PGC','PGD','PGI','PGV','PHC','PHR','PIT','PJT','PLP','PLX','PMG','PNC','PNJ','POM','POW','PPC','PSH','PTB','PTC','PTL','PVD','PVP','PVT','QBS','QCG','RAL','RDP','REE','S4A','SAB','SAM','SAV','SBA','SBT','SBV','SC5','SCD','SCR','SCS','SFC','SFG','SFI','SGN','SGR','SGT','SHA','SHB','SHI','SHP','SIP','SJD','SJF','SJS','SKG','SMA','SMB','SMC','SPM','SRC','SRF','SSB','SSC','SSI','ST8','STB','STG','STK','SVC','SVD','SVI','SVT','SZC','SZL','TBC','TCB','TCD','TCH','TCI','TCL','TCM','TCO','TCR','TCT','TCX','TDC','TDG','TDH','TDM','TDP','TDW','TEG','THG','THI','TIP','TIX','TLD','TLG','TLH','TMP','TMS','TMT','TN1','TNA','TNC','TNH','TNI','TNT','TPB','TPC','TRA','TRC','TSC','TTA','TTB','TTE','TTF','TV2','TVB','TVS','TVT','TYA','UIC','VAF','VCA','VCB','VCF','VCG','VCI','VCK','VCP','VDS','VFG','VGC','VHC','VHM','VIB','VIC','VID','VIP','VIX','VJC','VMD','VND','VNE','VNG','VNL','VNM','VNS','VOS','VPB','VPD','VPG','VPH','VPI','VPL','VPS','VRC','VRE','VSC','VSH','VSI','VTB','VTO','VTP','YBM','YEG'}
+HNX_KNOWN = {'AAV','ADC','ALT','AMC','AME','AMV','API','APP','APS','ARM','ART','ATS','BAB','BAX','BBS','BCC','BCF','BDB','BED','BKC','BLF','BNA','BPC','BSC','BST','BTS','BTW','BVS','BXH','C69','CAG','CAN','CAP','CAR','CCM','CEO','CET','CIA','CJC','CKV','CLH','CLM','CMC','CMS','CPC','CSC','CTB','CTC','CTM','CTP','CTT','CX8','D11','DAD','DAE','DC2','DDG','DHP','DHT','DIH','DL1','DNC','DNM','DNP','DP3','DPC','DS3','DST','DTD','DTG','DTK','DVG','DVM','DXP','DZM','EBS','ECI','EID','EVS','FID','GDW','GIC','GKM','GLT','GMA','GMX','HAD','HAT','HBS','HCC','HCT','HDA','HEV','HGM','HHC','HJS','HKT','HLC','HLD','HMH','HMR','HOM','HTC','HUT','HVT','ICG','IDC','IDJ','IDV','INC','INN','IPA','ITQ','IVS','KDM','KHS','KKC','KLF','KMT','KSD','KSF','KSQ','KST','KSV','KTS','KTT','L14','L18','L40','L43','L61','L62','LAS','LBE','LCD','LDP','LHC','LIG','MAC','MAS','MBG','MBS','MCC','MCF','MCO','MDC','MED','MEL','MIM','MKV','MST','MVB','NAG','NAP','NBC','NBP','NBW','NDN','NDX','NET','NFC','NHC','NRC','NSH','NST','NTH','NTP','NVB','OCH','ONE','PBP','PCE','PCG','PCH','PCT','PDB','PEN','PGN','PGS','PGT','PHN','PIA','PIC','PJC','PLC','PMB','PMC','PMP','PMS','POT','PPE','PPP','PPS','PPT','PPY','PRC','PRE','PSC','PSD','PSE','PSI','PSW','PTD','PTI','PTS','PV2','PVB','PVC','PVG','PVI','PVL','PVS','PXK','QHD','QST','QTC','RCL','S55','S99','SAF','SCG','SCI','SD5','SD6','SD9','SDA','SDC','SDG','SDN','SDU','SEB','SED','SFN','SGC','SGD','SGH','SHE','SHN','SHS','SJ1','SJE','SLS','SMN','SMT','SPC','SPI','SRA','SSM','STC','STP','SVN','SZB','TA9','TAR','TBX','TC6','TDN','TDT','TET','TFC','THB','THD','THS','THT','TIG','TJC','TKC','TKU','TMB','TMC','TMX','TNG','TOT','TPH','TPP','TSB','TTC','TTH','TTL','TTT','TV3','TV4','TVC','TVD','TXM','UNI','V12','V21','VC1','VC2','VC3','VC6','VC7','VC9','VCC','VCM','VCS','VDL','VE1','VE3','VE4','VE8','VFS','VGP','VGS','VHE','VHL','VIF','VIG','VIT','VLA','VMC','VMS','VNC','VNF','VNR','VNT','VSA','VSM','VTC','VTH','VTJ','VTV','VTZ','WCS','WSS','X20'}
+UPCOM_KNOWN = {'AAH','AAS','ABB','ABC','ABI','ABW','ACE','ACV','AGP','AGX','AMP','AMS','APF','ATG','AVC','AVF','B82','BAL','BBH','BBM','BBT','BCA','BCB','BCP','BCR','BCV','BDG','BDT','BDW','BEL','BGE','BGW','BHA','BHC','BHG','BHK','BHP','BIG','BII','BIO','BLI','BLN','BLT','BMD','BMF','BMG','BMJ','BMN','BMS','BMV','BNW','BOT','BQB','BRR','BRS','BSA','BSD','BSG','BSH','BSL','BSP','BSQ','BSR','BT1','BT6','BTB','BTD','BTG','BTH','BTN','BTU','BTV','BVB','BVG','BVL','BVN','BWA','BWS','C12','C21','C22','C4G','C92','CAD','CAT','CBI','CBS','CC1','CC4','CCA','CCD','CCM','CCP','CCT','CCV','CDG','CDH','CDO','CDP','CDR','CE1','CEG','CEN','CFM','CFV','CGP','CGV','CH5','CHC','CHS','CI5','CID','CIP','CKA','CKD','CLG','CLX','CMD','CMF','CMI','CMK','CMM','CMN','CMP','CMT','CMW','CNA','CNC','CNN','CNT','CPA','CPH','CPI','CQN','CQT','CSI','CT3','CT6','CTA','CTN','CTW','CTX','CYC','D17','DAC','DAN','DAS','DBM','DC1','DCF','DCG','DCH','DCR','DCS','DCT','DDG','DDH','DDM','DDN','DDV','DFC','DFF','DGT','DHB','DHD','DHN','DHP','DHQ','DIC','DID','DKC','DLD','DLR','DLT','DM7','DMH','DMN','DMS','DNA','DND','DNE','DNH','DNL','DNM','DNN','DNT','DNW','DOC','DOP','DP1','DP2','DPD','DPG','DPH','DPP','DPS','DRG','DRI','DSC','DSD','DSG','DSP','DTB','DTC','DTD','DTE','DTH','DTI','DTP','DUS','DVC','DVN','DVP','DVW','DWC','DWS','DXL','E12','E29','EFI','EIC','EIN','EME','EMG','EMS','EPC','EPH','FBA','FBC','FCC','FCS','FGL','FHN','FHS','FIC','FOC','FOX','FRC','FRM','FSO','FT1','FTI','FTM','G20','G36','GBA','GCB','GCF','GDA','GER','GGG','GH3','GHC','GLC','GLW','GND','GPC','GSM','GTD','GTS','GTT','GVT','H11','HAC','HAF','HAM','HAN','HAV','HBD','HBH','HC1','HC3','HCB','HCI','HD2','HD6','HD8','HDA','HDB','HDC','HDM','HDO','HDP','HDS','HDW','HEC','HEJ','HEM','HEP','HES','HFB','HFC','HFX','HGT','HHG','HHN','HHR','HIG','HIZ','HJC','HKB','HLA','HLB','HLE','HLG','HLR','HLS','HLT','HLY','HMD','HMG','HMH','HNB','HND','HNF','HNG','HNI','HNM','HNP','HNR','HOT','HPB','HPD','HPH','HPI','HPM','HPP','HPT','HPW','HRB','HSA','HSI','HSM','HSP','HSV','HTE','HTH','HTJ','HTM','HTP','HTR','HTT','HTU','HTW','HU4','HU6','HUG','HVA','HVG','HWS','IBD','ICC','ICF','ICI','ICN','IDP','IFS','IHK','ILA','ILC','ILS','IME','IN4','ING','IPH','IRC','ISG','ISH','IST','ITS','JOS','KAC','KCB','KCE','KGM','KHD','KHL','KHW','KIP','KLB','KLF','KMT','KSH','KSS','KTB','KTL','KTT','KVC','L12','L35','L44','L45','L63','LAI','LAW','LBC','LCC','LCM','LCS','LDW','LG9','LGM','LIC','LKW','LLM','LM3','LM7','LMI','LNC','LO5','LPT','LQN','LSG','LTC','LTG','LUT','LYF','M10','MA1','MAI','MBN','MC3','MCG','MCH','MCI','MCL','MCO','MCP','MDA','MDF','MEC','MEF','MEG','MES','MFS','MGC','MGG','MGR','MH3','MHL','MIC','MIE','MKP','MLC','MLS','MML','MNB','MND','MPC','MPT','MPY','MQB','MQN','MRF','MSR','MTA','MTB','MTC','MTG','MTH','MTL','MTP','MTS','MTV','MVC','MVN','N10','N22','NAB','NAC','NAS','NAU','NAW','NBE','NBT','NCG','NCS','ND2','NDC','NDF','NDP','NDT','NDW','NED','NEM','NGC','NHP','NHS','NHV','NJC','NKB','NLG','NMA','NMC','NMG','NMK','NMP','NNC','NNG','NNT','NOS','NPA','NQB','NQN','NQT','NS2','NS3','NSG','NSL','NSS','NTB','NTC','NTE','NTF','NTG','NTH','NTI','NTK','NTL','NTM','NTN','NTP','NTR','NTS','NTT','NTW','NUE','NVP','NWT','NXT','ODE','OIL','ONW','PAI','PAP','PAS','PAT','PBC','PBP','PBT','PCC','PCF','PCG','PCM','PCN','PCQ','PCS','PCT','PCV','PDV','PEC','PEG','PEQ','PFL','PGB','PGD','PGE','PGL','PGM','PGO','PGS','PGT','PGV','PH1','PH2','PH3','PHH','PHP','PHS','PID','PIS','PIV','PJS','PLA','PLE','PLO','PMJ','PMP','PMS','PMT','PMW','PND','PNG','PNT','POB','POS','POV','PPH','PPI','PPJ','PPL','PPM','PPN','PPO','PPR','PPS','PPT','PPU','PPV','PPX','PPY','PPZ','PQN','PRO','PRT','PSB','PSC','PSD','PSE','PSG','PSH','PSI','PSL','PSN','PSO','PSP','PSQ','PSR','PSS','PST','PSV','PSW','PTB','PTC','PTD','PTE','PTG','PTH','PTI','PTK','PTL','PTM','PTN','PTO','PTP','PTQ','PTR','PTS','PTT','PTV','PTX','PVA','PVB','PVC','PVE','PVG','PVH','PVI','PVL','PVM','PVO','PVP','PVR','PVS','PVV','PVX','PVY','PWA','PWB','PWC','PWD','PWE','PWG','PWH','PWI','PWK','PWL','PWM','PWN','PWO','PWP','PWQ','PWR','PWS','PWT','PWU','PWV','PWW','PWX','PWY','PWZ','PXA','PXC','PXI','PXL','PXM','PXN','PXO','PXP','PXQ','PXR','PXS','PXT','PXU','PXV','PXW','PXX','PXY','PXZ','PYU','QBS','QCC','QCG','QHD','QHW','QNC','QNP','QNS','QNT','QNU','QNW','QPH','QSP','QST','QTC','QTP','RAT','RBC','RCC','RCD','RCL','RDP','REM','RGC','RHN','RIC','RLC','RTH','RTB','S12','S27','S72','S74','S96','SAB','SAC','SAD','SAF','SAL','SAP','SAS','SB1','SBD','SBG','SBH','SBL','SBM','SBR','SBS','SBT','SC2','SC4','SC5','SC7','SCA','SCB','SCC','SCD','SCE','SCF','SCG','SCH','SCI','SCJ','SCK','SCL','SCM','SCN','SCO','SCP','SCQ','SCR','SCS','SCT','SCU','SCV','SCW','SCX','SCY','SCZ','SD1','SD2','SD3','SD4','SD7','SD8','SDB','SDD','SDE','SDF','SDG','SDH','SDI','SDJ','SDK','SDL','SDM','SDN','SDO','SDP','SDQ','SDR','SDS','SDT','SDU','SDV','SDW','SDX','SDY','SDZ','SEA','SEB','SEC','SED','SEE','SEF','SEG','SEH','SEI','SEJ','SEK','SEL','SEM','SEN','SEO','SEP','SEQ','SER','SES','SET','SEU','SEV','SEW','SEX','SEY','SEZ','SFC','SFD','SFE','SFF','SFG','SFH','SFI','SFJ','SFK','SFL','SFM','SFN','SFO','SFP','SFQ','SFR','SFS','SFT','SFU','SFV','SFW','SFX','SFY','SFZ','SGA','SGB','SGC','SGD','SGE','SGF','SGG','SGH','SGI','SGJ','SGK','SGL','SGM','SGN','SGO','SGP','SGQ','SGR','SGS','SGT','SGU','SGV','SGW','SGX','SGY','SGZ','SHA','SHB','SHC','SHD','SHE','SHF','SHG','SHH','SHI','SHJ','SHK','SHL','SHM','SHN','SHO','SHP','SHQ','SHR','SHS','SHT','SHU','SHV','SHW','SHX','SHY','SHZ','SIA','SIB','SIC','SID','SIE','SIF','SIG','SIH','SII','SIJ','SIK','SIL','SIM','SIN','SIO','SIP','SIQ','SIR','SIS','SIT','SIU','SIV','SIW','SIX','SIY','SIZ','SJA','SJB','SJC','SJD','SJE','SJF','SJG','SJH','SJI','SJJ','SJK','SJL','SJM','SJN','SJO','SJP','SJQ','SJR','SJS','SJT','SJU','SJV','SJW','SJX','SJY','SJZ','SKA','SKB','SKC','SKD','SKE','SKF','SKG','SKH','SKI','SKJ','SKK','SKL','SKM','SKN','SKO','SKP','SKQ','SKR','SKS','SKT','SKU','SKV','SKW','SKX','SKY','SKZ','SLA','SLB','SLC','SLD','SLE','SLF','SLG','SLH','SLI','SLJ','SLK','SLL','SLM','SLN','SLO','SLP','SLQ','SLR','SLS','SLT','SLU','SLV','SLW','SLX','SLY','SLZ','SMA','SMB','SMC','SMD','SME','SMF','SMG','SMH','SMI','SMJ','SMK','SML','SMM','SMN','SMO','SMP','SMQ','SMR','SMS','SMT','SMU','SMV','SMW','SMX','SMY','SMZ','SNA','SNB','SNC','SND','SNE','SNF','SNG','SNH','SNI','SNJ','SNK','SNL','SNM','SNN','SNO','SNP','SNQ','SNR','SNS','SNT','SNU','SNV','SNW','SNX','SNY','SNZ','SOA','SOB','SOC','SOD','SOE','SOF','SOG','SOH','SOI','SOJ','SOK','SOL','SOM','SON','SOO','SOP','SOQ','SOR','SOS','SOT','SOU','SOV','SOW','SOX','SOY','SOZ','SPA','SPB','SPC','SPD','SPE','SPF','SPG','SPH','SPI','SPJ','SPK','SPL','SPM','SPN','SPO','SPP','SPQ','SPR','SPS','SPT','SPU','SPV','SPW','SPX','SPY','SPZ','SQA','SQB','SQC','SQD','SQE','SQF','SQG','SQH','SQI','SQJ','SQK','SQL','SQM','SQN','SQO','SQP','SQQ','SQR','SQS','SQT','SQU','SQV','SQW','SQX','SQY','SQZ','SRA','SRB','SRC','SRD','SRE','SRF','SRG','SRH','SRI','SRJ','SRK','SRL','SRM','SRN','SRO','SRP','SRQ','SRR','SRS','SRT','SRU','SRV','SRW','SRX','SRY','SRZ','SSA','SSB','SSC','SSD','SSE','SSF','SSG','SSH','SSI','SSJ','SSK','SSL','SSM','SSN','SSO','SSP','SSQ','SSR','SSS','SST','SSU','SSV','SSW','SSX','SSY','SSZ','STA','STB','STC','STD','STE','STF','STG','STH','STI','STJ','STK','STL','STM','STN','STO','STP','STQ','STR','STS','STT','STU','STV','STW','STX','STY','STZ','SUA','SUB','SUC','SUD','SUE','SUF','SUG','SUH','SUI','SUJ','SUK','SUL','SUM','SUN','SUO','SUP','SUQ','SUR','SUS','SUT','SUU','SUV','SUW','SUX','SUY','SUZ','SVA','SVB','SVC','SVD','SVE','SVF','SVG','SVH','SVI','SVJ','SVK','SVL','SVM','SVN','SVO','SVP','SVQ','SVR','SVS','SVT','SVU','SVV','SVW','SVX','SVY','SVZ','SWA','SWB','SWC','SWD','SWE','SWF','SWG','SWH','SWI','SWJ','SWK','SWL','SWM','SWN','SWO','SWP','SWQ','SWR','SWS','SWT','SWU','SWV','SWW','SWX','SWY','SWZ','SXA','SXB','SXC','SXD','SXE','SXF','SXG','SXH','SXI','SXJ','SXK','SXL','SXM','SXN','SXO','SXP','SXQ','SXR','SXS','SXT','SXU','SXV','SXW','SXX','SXY','SXZ','SYA','SYB','SYC','SYD','SYE','SYF','SYG','SYH','SYI','SYJ','SYK','SYL','SYM','SYN','SYO','SYP','SYQ','SYR','SYS','SYT','SYU','SYV','SYW','SYX','SYY','SYZ','SZA','SZB','SZC','SZD','SZE','SZF','SZG','SZH','SZI','SZJ','SZK','SZL','SZM','SZN','SZO','SZP','SZQ','SZR','SZS','SZT','SZU','SZV','SZW','SZX','SZY','SZZ','T12','T13','T20','TA3','TA6','TA9','TAB','TAC','TAD','TAE','TAF','TAG','TAH','TAI','TAJ','TAK','TAL','TAM','TAN','TAO','TAP','TAQ','TAR','TAS','TAT','TAU','TAV','TAW','TAX','TAY','TAZ','TBA','TBB','TBC','TBD','TBE','TBF','TBG','TBH','TBI','TBJ','TBK','TBL','TBM','TBN','TBO','TBP','TBQ','TBR','TBS','TBT','TBU','TBV','TBW','TBX','TBY','TBZ','TCA','TCB','TCC','TCD','TCE','TCF','TCG','TCH','TCI','TCJ','TCK','TCL','TCM','TCN','TCO','TCP','TCQ','TCR','TCS','TCT','TCU','TCV','TCW','TCX','TCY','TCZ','TDA','TDB','TDC','TDD','TDE','TDF','TDG','TDH','TDI','TDJ','TDK','TDL','TDM','TDN','TDO','TDP','TDQ','TDR','TDS','TDT','TDU','TDV','TDW','TDX','TDY','TDZ','TEA','TEB','TEC','TED','TEE','TEF','TEG','TEH','TEI','TEJ','TEK','TEL','TEM','TEN','TEO','TEP','TEQ','TER','TES','TET','TEU','TEV','TEW','TEX','TEY','TEZ','TFA','TFB','TFC','TFD','TFE','TFF','TFG','TFH','TFI','TFJ','TFK','TFL','TFM','TFN','TFO','TFP','TFQ','TFR','TFS','TFT','TFU','TFV','TFW','TFX','TFY','TFZ','TGA','TGB','TGC','TGD','TGE','TGF','TGG','TGH','TGI','TGJ','TGK','TGL','TGM','TGN','TGO','TGP','TGQ','TGR','TGS','TGT','TGU','TGV','TGW','TGX','TGY','TGZ','THA','THB','THC','THD','THE','THF','THG','THH','THI','THJ','THK','THL','THM','THN','THO','THP','THQ','THR','THS','THT','THU','THV','THW','THX','THY','THZ','TIA','TIB','TIC','TID','TIE','TIF','TIG','TIH','TII','TIJ','TIK','TIL','TIM','TIN','TIO','TIP','TIQ','TIR','TIS','TIT','TIU','TIV','TIW','TIX','TIY','TIZ','TJA','TJB','TJC','TJD','TJE','TJF','TJG','TJH','TJI','TJJ','TJK','TJL','TJM','TJN','TJO','TJP','TJQ','TJR','TJS','TJT','TJU','TJV','TJW','TJX','TJY','TJZ','TKA','TKB','TKC','TKD','TKE','TKF','TKG','TKH','TKI','TKJ','TKK','TKL','TKM','TKN','TKO','TKP','TKQ','TKR','TKS','
+TKT','TKU','TKV','TKW','TKX','TKY','TKZ','TLA','TLB','TLC','TLD','TLE','TLF','TLG','TLH','TLI','TLJ','TLK','TLL','TLM','TLN','TLO','TLP','TLQ','TLR','TLS','TLT','TLU','TLV','TLW','TLX','TLY','TLZ','TMA','TMB','TMC','TMD','TME','TMF','TMG','TMH','TMI','TMJ','TMK','TML','TMM','TMN','TMO','TMP','TMQ','TMR','TMS','TMT','TMU','TMV','TMW','TMX','TMY','TMZ','TNA','TNB','TNC','TND','TNE','TNF','TNG','TNH','TNI','TNJ','TNK','TNL','TNM','TNN','TNO','TNP','TNQ','TNR','TNS','TNT','TNU','TNV','TNW','TNX','TNY','TNZ','TOA','TOB','TOC','TOD','TOE','TOF','TOG','TOH','TOI','TOJ','TOK','TOL','TOM','TON','TOO','TOP','TOQ','TOR','TOS','TOT','TOU','TOV','TOW','TOX','TOY','TOZ','TPA','TPB','TPC','TPD','TPE','TPF','TPG','TPH','TPI','TPJ','TPK','TPL','TPM','TPN','TPO','TPP','TPQ','TPR','TPS','TPT','TPU','TPV','TPW','TPX','TPY','TPZ','TQA','TQB','TQC','TQD','TQE','TQF','TQG','TQH','TQI','TQJ','TQK','TQL','TQM','TQN','TQO','TQP','TQQ','TQR','TQS','TQT','TQU','TQV','TQW','TQX','TQY','TQZ','TRA','TRB','TRC','TRD','TRE','TRF','TRG','TRH','TRI','TRJ','TRK','TRL','TRM','TRN','TRO','TRP','TRQ','TRR','TRS','TRT','TRU','TRV','TRW','TRX','TRY','TRZ','TSA','TSB','TSC','TSD','TSE','TSF','TSG','TSH','TSI','TSJ','TSK','TSL','TSM','TSN','TSO','TSP','TSQ','TSR','TSS','TST','TSU','TSV','TSW','TSX','TSY','TSZ','TTA','TTB','TTC','TTD','TTE','TTF','TTG','TTH','TTI','TTJ','TTK','TTL','TTM','TTN','TTO','TTP','TTQ','TTR','TTS','TTT','TTU','TTV','TTW','TTX','TTY','TTZ','TUA','TUB','TUC','TUD','TUE','TUF','TUG','TUH','TUI','TUJ','TUK','TUL','TUM','TUN','TUO','TUP','TUQ','TUR','TUS','TUT','TUU','TUV','TUW','TUX','TUY','TUZ','TV1','TV2','TV3','TV4','TV5','TV6','TV7','TV8','TV9','TVA','TVB','TVC','TVD','TVE','TVF','TVG','TVH','TVI','TVJ','TVK','TVL','TVM','TVN','TVO','TVP','TVQ','TVR','TVS','TVT','TVU','TVV','TVW','TVX','TVY','TVZ','TWA','TWB','TWC','TWD','TWE','TWF','TWG','TWH','TWI','TWJ','TWK','TWL','TWM','TWN','TWO','TWP','TWQ','TWR','TWS','TWT','TWU','TWV','TWW','TWX','TWY','TWZ','TXA','TXB','TXC','TXD','TXE','TXF','TXG','TXH','TXI','TXJ','TXK','TXL','TXM','TXN','TXO','TXP','TXQ','TXR','TXS','TXT','TXU','TXV','TXW','TXX','TXY','TXZ','TYA','TYB','TYC','TYD','TYE','TYF','TYG','TYH','TYI','TYJ','TYK','TYL','TYM','TYN','TYO','TYP','TYQ','TYR','TYS','TYT','TYU','TYV','TYW','TYX','TYY','TYZ','TZA','TZB','TZC','TZD','TZE','TZF','TZG','TZH','TZI','TZJ','TZK','TZL','TZM','TZN','TZO','TZP','TZQ','TZR','TZS','TZT','TZU','TZV','TZW','TZX','TZY','TZZ','U11','U40','U76','U92','UAT','UBC','UCT','UDJ','UDL','UEM','UIC','UMC','UPH','USC','USD','V11','V15','V21','VAB','VAF','VAV','VBB','VBC','VBG','VBH','VBI','VBK','VBL','VBM','VBN','VBO','VBP','VBQ','VBR','VBS','VBT','VBU','VBV','VBW','VBX','VBY','VBZ','VCA','VCB','VCC','VCD','VCE','VCF','VCG','VCH','VCI','VCJ','VCK','VCL','VCM','VCN','VCO','VCP','VCQ','VCR','VCS','VCT','VCU','VCV','VCW','VCX','VCY','VCZ','VDA','VDB','VDC','VDD','VDE','VDF','VDG','VDH','VDI','VDJ','VDK','VDL','VDM','VDN','VDO','VDP','VDQ','VDR','VDS','VDT','VDU','VDV','VDW','VDX','VDY','VDZ','VE1','VE2','VE3','VE4','VE5','VE6','VE7','VE8','VE9','VEA','VEB','VEC','VED','VEE','VEF','VEG','VEH','VEI','VEJ','VEK','VEL','VEM','VEN','VEO','VEP','VEQ','VER','VES','VET','VEU','VEV','VEW','VEX','VEY','VEZ','VFA','VFB','VFC','VFD','VFE','VFF','VFG','VFH','VFI','VFJ','VFK','VFL','VFM','VFN','VFO','VFP','VFQ','VFR','VFS','VFT','VFU','VFV','VFW','VFX','VFY','VFZ','VGA','VGB','VGC','VGD','VGE','VGF','VGG','VGH','VGI','VGJ','VGK','VGL','VGM','VGN','VGO','VGP','VGQ','VGR','VGS','VGT','VGU','VGV','VGW','VGX','VGY','VGZ','VHA','VHB','VHC','VHD','VHE','VHF','VHG','VHH','VHI','VHJ','VHK','VHL','VHM','VHN','VHO','VHP','VHQ','VHR','VHS','VHT','VHU','VHV','VHW','VHX','VHY','VHZ','VIA','VIB','VIC','VID','VIE','VIF','VIG','VIH','VII','VIJ','VIK','VIL','VIM','VIN','VIO','VIP','VIQ','VIR','VIS','VIT','VIU','VIV','VIW','VIX','VIY','VIZ','VJA','VJB','VJC','VJD','VJE','VJF','VJG','VJH','VJI','VJJ','VJK','VJL','VJM','VJN','VJO','VJP','VJQ','VJR','VJS','VJT','VJU','VJV','VJW','VJX','VJY','VJZ','VKA','VKB','VKC','VKD','VKE','VKF','VKG','VKH','VKI','VKJ','VKK','VKL','VKM','VKN','VKO','VKP','VKQ','VKR','VKS','VKT','VKU','VKV','VKW','VKX','VKY','VKZ','VLA','VLB','VLC','VLD','VLE','VLF','VLG','VLH','VLI','VLJ','VLK','VLL','VLM','VLN','VLO','VLP','VLQ','VLR','VLS','VLT','VLU','VLV','VLW','VLX','VLY','VLZ','VMA','VMB','VMC','VMD','VME','VMF','VMG','VMH','VMI','VMJ','VMK','VML','VMM','VMN','VMO','VMP','VMQ','VMR','VMS','VMT','VMU','VMV','VMW','VMX','VMY','VMZ','VNA','VNB','VNC','VND','VNE','VNF','VNG','VNH','VNI','VNJ','VNK','VNL','VNM','VNN','VNO','VNP','VNQ','VNR','VNS','VNT','VNU','VNV','VNW','VNX','VNY','VNZ','VOA','VOB','VOC','VOD','VOE','VOF','VOG','VOH','VOI','VOJ','VOK','VOL','VOM','VON','VOO','VOP','VOQ','VOR','VOS','VOT','VOU','VOV','VOW','VOX','VOY','VOZ','VPA','VPB','VPC','VPD','VPE','VPF','VPG','VPH','VPI','VPJ','VPK','VPL','VPM','VPN','VPO','VPP','VPQ','VPR','VPS','VPT','VPU','VPV','VPW','VPX','VPY','VPZ','VQA','VQB','VQC','VQD','VQE','VQF','VQG','VQH','VQI','VQJ','VQK','VQL','VQM','VQN','VQO','VQP','VQQ','VQR','VQS','VQT','VQU','VQV','VQW','VQX','VQY','VQZ','VRA','VRB','VRC','VRD','VRE','VRF','VRG','VRH','VRI','VRJ','VRK','VRL','VRM','VRN','VRO','VRP','VRQ','VRR','VRS','VRT','VRU','VRV','VRW','VRX','VRY','VRZ','VSA','VSB','VSC','VSD','VSE','VSF','VSG','VSH','VSI','VSJ','VSK','VSL','VSM','VSN','VSO','VSP','VSQ','VSR','VSS','VST','VSU','VSV','VSW','VSX','VSY','VSZ','VTA','VTB','VTC','VTD','VTE','VTF','VTG','VTH','VTI','VTJ','VTK','VTL','VTM','VTN','VTO','VTP','VTQ','VTR','VTS','VTT','VTU','VTV','VTW','VTX','VTY','VTZ','VUA','VUB','VUC','VUD','VUE','VUF','VUG','VUH','VUI','VUJ','VUK','VUL','VUM','VUN','VUO','VUP','VUQ','VUR','VUS','VUT','VUU','VUV','VUW','VUX','VUY','VUZ','VVA','VVB','VVC','VVD','VVE','VVF','VVG','VVH','VVI','VVJ','VVK','VVL','VVM','VVN','VVO','VVP','VVQ','VVR','VVS','VVT','VVU','VVV','VVW','VVX','VVY','VVZ','VWA','VWB','VWC','VWD','VWE','VWF','VWG','VWH','VWI','VWJ','VWK','VWL','VWM','VWN','VWO','VWP','VWQ','VWR','VWS','VWT','VWU','VWV','VWW','VWX','VWY','VWZ','VXA','VXB','VXC','VXD','VXE','VXF','VXG','VXH','VXI','VXJ','VXK','VXL','VXM','VXN','VXO','VXP','VXQ','VXR','VXS','VXT','VXU','VXV','VXW','VXX','VXY','VXZ','VYA','VYB','VYC','VYD','VYE','VYF','VYG','VYH','VYI','VYJ','VYK','VYL','VYM','VYN','VYO','VYP','VYQ','VYR','VYS','VYT','VYU','VYV','VYW','VYX','VYY','VYZ','VZA','VZB','VZC','VZD','VZE','VZF','VZG','VZH','VZI','VZJ','VZK','VZL','VZM','VZN','VZO','VZP','VZQ','VZR','VZS','VZT','VZU','VZV','VZW','VZX','VZY','VZZ','WCS','WSS','X20','X26','X77','XDH','XHC','XLV','XMC','XMD','XMP','XPH','YBC','YBM','YEG','YTC'}
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
-____default_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else "HOSE"))
+____known_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else ""))
+____default_ex = known_ex if known_ex else "HOSE"
 ____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": default_ex, "fund_status": "DATA_WARNING"}
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
-________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
 ________if isinstance(data, list) and len(data) > 0:
 ____________latest = data[0]
 ____________if latest.get("roe") is not None: res["roe"] = round(float(latest["roe"]) * 100, 1)
@@ -550,26 +552,25 @@ ________else:
 ____________record_api_status("Fundamental_TCBS", False, f"{sym}: Danh sách chỉ số cơ bản trống")
 ____except Exception as e:
 ________record_api_status("Fundamental_TCBS", False, f"{sym}: {str(e)[:80]}")
-____try:
-________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
-________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
-________items = res_vnd.get("data", [])
-________if items and isinstance(items, list):
-____________fl = str(items[0].get("floor", "")).upper()
-____________if fl in ["HOSE", "HNX", "UPCOM"]:
-________________res["exchange"] = fl
-____________record_api_status("Exchange_VNDirect", True)
-________else:
-____________record_api_status("Exchange_VNDirect", False, f"{sym}: Không tìm thấy thông tin sàn")
-____except Exception as e:
-________record_api_status("Exchange_VNDirect", False, f"{sym}: {str(e)[:80]}")
+____if not known_ex:
+________try:
+____________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
+____________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
+____________items = res_vnd.get("data", [])
+____________if items and isinstance(items, list):
+________________fl = str(items[0].get("floor", "")).upper()
+________________if fl in ["HOSE", "HNX", "UPCOM"]:
+____________________res["exchange"] = fl
+________________record_api_status("Exchange_VNDirect", True)
+________except Exception as e:
+____________record_api_status("Exchange_VNDirect", False, f"{sym}: {str(e)[:80]}")
 ____return res
 @st.cache_data(ttl=600, show_spinner=False)
 def get_foreign_flow_api(symbol: str) -> float:
 ____sym = symbol.upper().strip()
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/stock-insight/v1/intraday/{sym}/investor/his/paging?page=0&size=5&headIndex=-1"
-________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
 ________items = res.get("data", [])
 ________if items and isinstance(items, list):
 ____________buy_v = float(items[0].get("foreignBuyVolume") or 0)
@@ -581,7 +582,35 @@ ____except Exception as e:
 ________record_api_status("ForeignFlow_TCBS", False, f"{sym}: {str(e)[:80]}")
 ____return 0.0
 @st.cache_data(ttl=3600, show_spinner=False)
-def calculate_capm_metrics(df_stock: pd.DataFrame, exchange: str = "HOSE") -> dict:
+def _cached_capm_by_symbol(sym_capm: str, last_date_capm: str, exchange: str = "HOSE") -> dict:
+____try:
+________df_stock = get_stock_data(sym_capm, days=400)
+________if df_stock.empty or len(df_stock) < 60:
+____________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
+________ex_up = exchange.upper()
+________idx_sym = "HNXINDEX" if ex_up == "HNX" else "VNINDEX"
+________df_mkt = get_stock_data(idx_sym, days=400)
+________if df_mkt.empty or len(df_mkt) < 60:
+____________df_mkt = get_stock_data("VNINDEX", days=400)
+________if df_mkt.empty or len(df_mkt) < 60:
+____________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": idx_sym}
+________merged = pd.merge(df_stock[['time', 'close']], df_mkt[['time', 'close']], on='time', suffixes=('_s', '_m'))
+________if len(merged) < 60:
+____________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": idx_sym}
+________ret_s = merged['close_s'].pct_change().dropna()
+________ret_m = merged['close_m'].pct_change().dropna()
+________cov = np.cov(ret_s, ret_m).item(1)
+________var_m = np.var(ret_m)
+________beta = round(float(cov / var_m), 2) if var_m > 0 else 1.0
+________s_20 = (merged['close_s'].iloc[-1] / merged['close_s'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
+________m_20 = (merged['close_m'].iloc[-1] / merged['close_m'].iloc[-21] - 1) * 100 if len(merged) >= 21 else 0.0
+________return {"beta": beta, "rs_20d": round(float(s_20 - m_20), 1), "idx_sym": idx_sym}
+____except Exception:
+________return {"beta": 1.0, "rs_20d": 0.0, "idx_sym": "VNINDEX"}
+def calculate_capm_metrics(df_stock: pd.DataFrame, exchange: str = "HOSE", symbol: str = "") -> dict:
+____lat_d = str(df_stock['time'].iloc[-1]) if not df_stock.empty else ""
+____if symbol:
+________return _cached_capm_by_symbol(symbol.upper().strip(), lat_d, exchange=exchange)
 ____try:
 ________ex_up = exchange.upper()
 ________idx_sym = "HNXINDEX" if ex_up == "HNX" else "VNINDEX"
@@ -2185,7 +2214,7 @@ ________df_ma = add_technical_indicators(df_ma).dropna()
 ________if len(df_ma) < 45: return None
 ________fund_info = get_fundamental_ratios(ma)
 ________exchange = fund_info["exchange"]
-________capm = calculate_capm_metrics(df_ma, exchange=exchange)
+________capm = calculate_capm_metrics(df_ma, exchange=exchange, symbol=ma)
 ________last, prev = df_ma.iloc[-1], df_ma.iloc[-2]
 ________curr_p, prev_p = float(last['close']), float(prev['close'])
 ________bt = run_strategy_backtest(df_ma, beta_val=capm["beta"], exchange=exchange, lookback_bars=500)
@@ -2428,8 +2457,9 @@ ________ds_quet = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_di
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
+________t0_scan = time.time()
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
-________with ThreadPoolExecutor(max_workers=4) as ex:
+________with ThreadPoolExecutor(max_workers=6) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
 ____________scan_errs = []
 ____________for f in as_completed(futs):
@@ -2439,13 +2469,21 @@ ________________if isinstance(r, dict) and "__err__" in r:
 ____________________scan_errs.append(r["__err__"])
 ________________elif r is not None:
 ____________________kq.append(r)
+________elapsed_scan = round(time.time() - t0_scan, 1)
 ________kq = sorted(kq, key=lambda x: str(x.get("Mã CP", "")))
-________stxt.text(f"✅ Hoàn tất phân tích {tong} mã (Đạt dữ liệu chuẩn: {len(kq)}/{tong} mã)!")
+________cov_pct = round((len(kq) / max(tong, 1)) * 100.0, 1)
+________skip_cnt = max(tong - len(kq) - len(scan_errs), 0)
+________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | Scan Coverage: {len(kq)}/{tong} mã ({cov_pct}%) | Bỏ qua (thiếu nến): {skip_cnt} | Lỗi API: {len(scan_errs)}")
 ________st.session_state.scan_kq = kq
+________st.session_
+state.scan_meta = {"total": tong, "ok": len(kq), "cov_pct": cov_pct, "skip": skip_cnt, "err": len(scan_errs), "sec": elapsed_scan}
 ________if not kq:
 ____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều trả về None do thiếu nến"
-____________st.error(f"⚠️ Chi tiết quét ({len(scan_errs)}/{tong} mã vấp lỗi): `{sample_err}`")
+____________st.error(f"⚠️ Chi tiết quét ({len(scan_errs)}/{tong} mã vấp lỗi): {sample_err}")
 ____if st.session_state.get("scan_kq"):
+________sm = st.session_state.get("scan_meta")
+________if isinstance(sm, dict):
+____________st.caption(f"📡 **Báo cáo Độ bao phủ Quét (Scan Coverage):** Đạt dữ liệu chuẩn **{sm['ok']}/{sm['total']} mã ({sm['cov_pct']}%)** trong **{sm['sec']} giây** • Thiếu nến/thanh khoản: **{sm['skip']}** • Lỗi API: **{sm['err']}**")
 ________df_raw = pd.DataFrame(st.session_state.scan_kq)
 ________# Tinh bang xep hang Suc manh Song Nganh (Sector Rotation)
 ________df_sec_valid = df_raw[df_raw["Ngành"] != "Khác"].copy()
@@ -2704,7 +2742,7 @@ ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_5.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_6.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Paper Trading & Event Ledger Thực Chiến (Vòng Đời OPEN/CLOSED + Kiểm Soát Sức Mua + GitHub Sync)")
 ____j_stat_now = st.session_state.get("journal_status", "OK")

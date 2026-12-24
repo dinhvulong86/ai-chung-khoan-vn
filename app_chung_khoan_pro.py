@@ -2,7 +2,7 @@ raw_code = r"""
 import streamlit as st
 import pandas as pd
 import numpy as np
-import requests  
+import requests   
 import yfinance as yf
 from datetime import datetime, timedelta, timezone
 from sklearn.preprocessing import StandardScaler
@@ -2508,7 +2508,7 @@ ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.s
 ________t0_scan = time.time()
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
 ________with ThreadPoolExecutor(max_workers=6) as ex:
-____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"])): ma for ma in ds_quet}
+____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"]), ROUNDTRIP_COST_PCT): ma for ma in ds_quet}
 ____________scan_errs = []
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")
@@ -2523,6 +2523,7 @@ ________cov_pct = round((len(kq) / max(tong, 1)) * 100.0, 1)
 ________skip_cnt = max(tong - len(kq) - len(scan_errs), 0)
 ________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | Scan Coverage: {len(kq)}/{tong} mã ({cov_pct}%) | Bỏ qua (thiếu nến): {skip_cnt} | Lỗi API: {len(scan_errs)}")
 ________st.session_state.scan_kq = kq
+________st.session_state.scan_id = f"SCAN_{(datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y%m%d_%H%M%S')}"
 ________st.session_state.scan_meta = {"total": tong, "ok": len(kq), "cov_pct": cov_pct, "skip": skip_cnt, "err": len(scan_errs), "sec": elapsed_scan}
 ________if not kq:
 ____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều trả về None do thiếu nến"
@@ -2576,15 +2577,16 @@ ____________st.warning(f"🟠 THẬN TRỌNG ({n_adv} Tăng / {n_dec} Giảm): H
 ________if "rejected_signals" not in st.session_state:
 ____________st.session_state.rejected_signals = list()
 ________now_log_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M')
-________# CONG KIEM SOAT TRUNG TAM DUY NHAT (V10.0.1): Chay Master Simulation Engine cho TOAN BO ma TRUOC moi bo loc
+________# CONG KIEM SOAT TRUNG TAM DUY NHAT (V10.0.7): Khoa doc lap T2/T3/T10 + RSS 4 trang thai + T2 Composite Score + Event Ledger
 ________sim_map_t2, sim_map_t3, sim_map_t10 = {}, {}, {}
-________m_stat_t2_list, m_stat_t3_list, m_stat_t10_list, trace_t2_list, trace_t3_list = list(), list(), list(), list(), list()
+________m_stat_t2_list, m_stat_t3_list, m_stat_t10_list, trace_t2_list, trace_t3_list, t2_comp_list = list(), list(), list(), list(), list(), list()
+________scan_id_now = st.session_state.get("scan_id", f"SCAN_{now_log_ts.replace(' ', '_').replace(':', '')}")
 ________for _, r in df_raw.iterrows():
 ____________sym_c = str(r.get("Mã CP", ""))
 ____________cp_ex = hnx_compass if r["Sàn"] == "HNX" else vn_compass
 ____________is_reb_c = "SĂN NHỊP HỒI" in str(r["Khuyến nghị"])
-____________is_buy_cand = any(k in str(r["Khuyến nghị"]) for k in ["BÙNG NỔ", "MUA ĐẸP", "SĂN NHỊP HỒI"]) or (float(r["Score_Swing"]) >= 65) or (int(r.get("Win_Streak", 0)) >= 3)
-____________n_chk = get_stock_news_sentiment(sym_c) if is_buy_cand else {"status": "NEUTRAL", "news_risk_score": 0}
+____________is_buy_cand = any(k in str(r["Khuyến nghị"]) for k in ["BÙNG NỔ", "MUA ĐẸP", "SĂN NHỊP HỒI"]) or (float(r["Score_Swing"]) >= 65) or (int(r.get("Win_Streak", 0)) >= 3) or (float(r.get("Ret_2D", 0.0)) > 0.0)
+____________n_chk = get_stock_news_sentiment(sym_c) if is_buy_cand else {"status": "NEWS_CLEAR", "news_risk_score": 0}
 ____________pc_c = float(r["Giá hiện tại (đ)"])
 ____________sl_3, tp_3 = float(r["Cắt lỗ (đ)"]), float(r["Chốt lời (đ)"])
 ____________rr_3 = round(max(tp_3 - pc_c, 0.0) / max(pc_c - sl_3, 10.0), 2)
@@ -2598,14 +2600,14 @@ ________________"market_high_vol": cp_ex.get("high_vol", False),
 ________________"macro_status": macro_info["risk_level"],
 ________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________________"news_status": n_chk["status"],
-________________"news_risk_score": n_chk.get("news_risk_score", 0),
+________________"news_risk_score": n_chk.get("news_risk_score"),
 ________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
-________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
-________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
+________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None},
 ________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_3, "tp_p": tp_3, "rr_ratio": rr_3},
 ________________"horizon": "T3",
 ________________"is_t3_rebound": is_reb_c,
 ________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
+________________"roundtrip_cost_pct": ROUNDTRIP_COST_PCT,
 ________________"model_version": MODEL_VERSION
 ____________})
 ____________sl_10, tp_10 = float(r["SL_Swing"]), float(r["TP_Swing"])
@@ -2620,14 +2622,14 @@ ________________"market_high_vol": cp_ex.get("high_vol", False),
 ________________"macro_status": macro_info["risk_level"],
 ________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________________"news_status": n_chk["status"],
-________________"news_risk_score": n_chk.get("news_risk_score", 0),
-________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
+________________"news_risk_score": n_chk.get("news_risk_score"),
 ________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
-________________"prediction": {"p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
+________________"prediction": {"p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
 ________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_10, "tp_p": tp_10, "rr_ratio": rr_10},
 ________________"horizon": "T10",
 ________________"is_t3_rebound": False,
 ________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
+________________"roundtrip_cost_pct": ROUNDTRIP_COST_PCT,
 ________________"model_version": MODEL_VERSION
 ____________})
 ____________sim_2 = run_master_simulation({
@@ -2640,15 +2642,14 @@ ________________"market_high_vol": cp_ex.get("high_vol", False),
 ________________"macro_status": macro_info["risk_level"],
 ________________"macro_risk_score": macro_info.get("macro_risk_score", 0),
 ________________"news_status": n_chk["status"],
-________________"news_risk_score": n_chk.get("news_risk_score", 0),
+________________"news_risk_score": n_chk.get("news_risk_score"),
 ________________"ai_status_t2": r.get("AI_Status_T2", "DISABLED"),
-________________"ai_status_t3": r.get("AI_Status_T3", "DISABLED"),
-________________"ai_status_t10": r.get("AI_Status_T10", "DISABLED"),
-________________"prediction": {"p2": r["AI_Prob_T2"] if r.get("AI_Status_T2") != "DISABLED" else None, "p3": r["AI_Prob_T3"] if r.get("AI_Status_T3") != "DISABLED" else None, "p10": r["AI_Prob_T10"] if r.get("AI_Status_T10") != "DISABLED" else None},
+________________"prediction": {"p2": r["AI_Prob_T2"] if r.get("AI_Status_T2") != "DISABLED" else None},
 ________________"risk_metrics": {"curr_p": pc_c, "atr_val": float(r["ATR_Val"]), "sl_p": sl_3, "tp_p": tp_3, "rr_ratio": rr_3},
 ________________"horizon": "T2",
-________________"is_t3_rebound": is_reb_c,
+________________"is_t3_rebound": False,
 ________________"portfolio_risk": evaluate_portfolio_risk(sym_c, nav_tab2),
+________________"roundtrip_cost_pct": ROUNDTRIP_COST_PCT,
 ________________"model_version": MODEL_VERSION
 ____________})
 ____________sim_map_t2[sym_c] = sim_2
@@ -2659,31 +2660,45 @@ ____________m_stat_t3_list.append(sim_3["status"])
 ____________m_stat_t10_list.append(sim_10["status"])
 ____________trace_t2_list.append(sim_2["decision_reason"])
 ____________trace_t3_list.append(sim_3["decision_reason"])
+____________exp_r2 = float(sim_2.get("expected_ret_t2", 0.0))
+____________ret_score_2 = float(np.clip(((exp_r2 + 2.0) / 8.0) * 100.0, 0.0, 100.0))
+____________safety_score_2 = float(np.clip(100.0 - float(sim_2["probabilities"].get("mc_prob_loss_t2", 50.0)), 0.0, 100.0))
+____________mom_q_val = float(r.get("Mom_Quality", 0.0))
+____________t2_comp_score = round(0.35 * float(r.get("AI_Prob_T2", 0.0)) + 0.25 * ret_score_2 + 0.25 * mom_q_val + 0.15 * safety_score_2, 1)
+____________t2_comp_list.append(t2_comp_score)
 ____________if sim_2["status"] in ["APPROVED", "WARNING"] and float(r.get("Ret_2D", 0.0)) > 0:
-________________app_key = f"{now_log_ts[:10]}_{sym_c}_T2_APP"
-________________if not any(x.get("key") == app_key for x in st.session_state.rejected_signals):
+________________pred_id_2 = f"{now_log_ts}_{sym_c}_T2_{MODEL_VERSION}"
+________________if not any(x.get("key") == pred_id_2 for x in st.session_state.rejected_signals):
 ____________________st.session_state.rejected_signals.append({
-________________________"key": app_key, "Thời gian": now_log_ts, "Mã CP": sym_c,
-________________________"Khung": "T2", "Trạng thái": sim_2["status"], "Giá lúc phát tín hiệu": int(pc_c),
-________________________"Mẫu hình gốc": f"AI T+2: {r.get('AI_Prob_T2', 0):.0f}% | Kỳ vọng: {sim_2['expected_ret_t2']:+.2f}%",
-________________________"Lý do Master Engine từ chối": sim_2["decision_reason"]
+________________________"key": pred_id_2, "Prediction_ID": pred_id_2, "Scan_ID": scan_id_now,
+________________________"Thời gian": now_log_ts, "Data_Timestamp": r.get("Data_Timestamp", ""),
+________________________"Model_Version": MODEL_VERSION, "Cost_Pct": f"{ROUNDTRIP_COST_PCT:.2f}%",
+________________________"Mã CP": sym_c, "Khung": "T2", "Trạng thái": sim_2["status"],
+________________________"Giá lúc phát tín hiệu": int(pc_c),
+________________________"Mẫu hình gốc": f"AI_Prob_T2: {r.get('AI_Prob_T2', 0):.1f}% | MC_Up: {sim_2['probabilities']['mc_prob_up_t2']:.1f}% | ExpRet: {exp_r2:+.2f}% | Comp: {t2_comp_score}",
+________________________"Lý do Master Engine từ chối": sim_2["decision_reason"],
+________________________"Evaluation_Date": "T+2", "Realized_Return": "PENDING", "Outcome": "PENDING"
 ____________________})
 ____________elif is_buy_cand and sim_3["status"] in ["REJECTED", "DATA_UNAVAILABLE"]:
 ________________first_why = sim_3["rejection_reasons"][0] if sim_3.get("rejection_reasons") else "UNKNOWN"
 ________________reason_bucket = first_why.split("(")[0].strip()
 ________________bucket_today_cnt = sum(1 for x in st.session_state.rejected_signals if str(x.get("key", "")).startswith(now_log_ts[:10]) and reason_bucket in str(x.get("Lý do Master Engine từ chối", "")))
-________________rec_key = f"{now_log_ts[:10]}_{sym_c}_T3"
+________________rec_key = f"{now_log_ts}_{sym_c}_T3_{MODEL_VERSION}"
 ________________if bucket_today_cnt < 1 and not any(x.get("key") == rec_key for x in st.session_state.rejected_signals):
 ____________________st.session_state.rejected_signals.append({
-________________________"key": rec_key, "Thời gian": now_log_ts, "Mã CP": sym_c,
-________________________"Khung": "T3", "Trạng thái": sim_3["status"], "Giá lúc phát tín hiệu": int(pc_c),
-________________________"Mẫu hình gốc": r["Khuyến nghị"],
-________________________"Lý do Master Engine từ chối": " | ".join(sim_3["rejection_reasons"])
+________________________"key": rec_key, "Prediction_ID": rec_key, "Scan_ID": scan_id_now,
+________________________"Thời gian": now_log_ts, "Data_Timestamp": r.get("Data_Timestamp", ""),
+________________________"Model_Version": MODEL_VERSION, "Cost_Pct": f"{ROUNDTRIP_COST_PCT:.2f}%",
+________________________"Mã CP": sym_c, "Khung": "T3", "Trạng thái": sim_3["status"],
+________________________"Giá lúc phát tín hiệu": int(pc_c), "Mẫu hình gốc": r["Khuyến nghị"],
+________________________"Lý do Master Engine từ chối": " | ".join(sim_3["rejection_reasons"]),
+________________________"Evaluation_Date": "T+3", "Realized_Return": "PENDING", "Outcome": "PENDING"
 ____________________})
 ________df_raw["Master Gate (T+2)"] = m_stat_t2_list
 ________df_raw["Master Gate (T+3)"] = m_stat_t3_list
 ________df_raw["Master Gate (T+10)"] = m_stat_t10_list
 ________df_raw["Decision Trace (T+3)"] = trace_t3_list
+________df_raw["T2_Composite"] = t2_comp_list
 ________df_raw["Điểm DL"] = df_raw["Data_Score"].apply(lambda s: f"{int(s)}/100")
 ________def _pick_validated_top(df_cand: pd.DataFrame, sort_cols: list, sim_dict: dict, max_per_sector: int = 2, top_n: int = 5) -> list:
 ____________df_s = df_cand.sort_values(by=sort_cols + ["Mã CP"], ascending=[False]*len(sort_cols) + [True])
@@ -2724,13 +2739,13 @@ ____________________tp_pct = ((ptp - pc) / pc) * 100
 ____________________sl_pct = ((psl - pc) / pc) * 100
 ____________________atr_v = max(float(pr["ATR_Val"]), 10.0)
 ____________________trail_be = round_vn_tick(pc + 1.5 * atr_v, pr["Sàn"])
-____________________st.success(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']} [{sim_s['status']}]\n\nĐiểm T+3: **{pr['Score_Short']}/100đ** ({pr['AI Xác suất T+3']})")
-____________________st.write(f"• Giá TT: **{pc:,.0f}đ** | Vol: **{pr['Vol (%)']}** | {pr['Khối ngoại (NN)']}")
-____________________st.write(f"• 🔮 Mô phỏng T+10: Kỳ vọng **{sim_s['expected_return']:+.1f}%** | Chạm TP trước: **{sim_s['probabilities']['tp_first']}%**")
+____________________st.success(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) | {pr['Ngành']} [{sim_s['status']}]\n\nĐiểm T+3: {pr['Score_Short']}/100đ ({pr['AI Xác suất T+3']})")
+____________________st.write(f"• Giá TT: {pc:,.0f}đ | Vol: {pr['Vol (%)']} | {pr['Khối ngoại (NN)']}")
+____________________st.write(f"• 🔮 Mô phỏng T+10: Kỳ vọng {sim_s['expected_return']:+.1f}% | Chạm TP trước: {sim_s['probabilities']['tp_first']}%")
 ____________________max_b_disp = round_vn_tick(pc * 1.02, pr["Sàn"]) if "SĂN NHỊP HỒI" in str(pr["Khuyến nghị"]) else pr["Max_Buy_Short"]
-____________________st.write(f"• Giá mua tối đa: **<= {max_b_disp:,.0f}đ** | Cắt lỗ: **<{psl:,.0f}đ ({sl_pct:.1f}%)**")
-____________________st.write(f"• 🎯 Chốt lời: **{ptp:,.0f}đ ({tp_pct:+.1f}%)** | Hòa vốn: **{trail_be:,.0f}đ**")
-____________________st.write(f"• 💼 Đi vốn gợi ý: **{sh:,} CP** (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: **0 CP** *(Vượt 2% rủi ro)*")
+____________________st.write(f"• Giá mua tối đa: <= {max_b_disp:,.0f}đ | Cắt lỗ: <{psl:,.0f}đ ({sl_pct:.1f}%)")
+____________________st.write(f"• 🎯 Chốt lời: {ptp:,.0f}đ ({tp_pct:+.1f}%) | Hòa vốn: {trail_be:,.0f}đ")
+____________________st.write(f"• 💼 Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: 0 CP (Vượt 2% rủi ro)")
 ________else:
 ____________st.info("Hiện chưa có mã nào vượt qua đầy đủ 9 bước kiểm soát của Master Simulation Engine để lướt sóng T+3 an toàn.")
 ________# HANG 2: TOP 5 SONG TRUNG HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING)
@@ -2752,23 +2767,23 @@ ________________roe_txt = f"ROE {pr['ROE']}%" if pd.notna(pr['ROE']) else "Cơ b
 ________________with wcols[idx]:
 ____________________tp_pct_w = ((ptp_w - pc) / pc) * 100
 ____________________sl_pct_w = ((psl_w - pc) / pc) * 100
-____________________st.info(f"**#{idx+1}. {pr['Mã CP']} ({pr['Sàn']})** | {pr['Ngành']} [{sim_w['status']}]\n\nĐiểm Trung hạn: **{pr['Score_Swing']}/100đ** ({pr['SEPA / VCP']})")
-____________________st.write(f"• Giá TT: **{pc:,.0f}đ** | {roe_txt} | RS20: **{pr['RS (20P)']}**")
+____________________st.info(f"#{idx+1}. {pr['Mã CP']} ({pr['Sàn']}) | {pr['Ngành']} [{sim_w['status']}]\n\nĐiểm Trung hạn: {pr['Score_Swing']}/100đ ({pr['SEPA / VCP']})")
+____________________st.write(f"• Giá TT: {pc:,.0f}đ | {roe_txt} | RS20: {pr['RS (20P)']}")
 ____________________st.write(f"• 🔮 Mô phỏng T+10: Kỳ vọng {sim_w['expected_return']:+.1f}% | Chạm TP trước: {sim_w['probabilities']['tp_first']}%")
 ____________________st.write(f"• Vùng gom nền: {pr['Vùng mua (đ)']}đ | Cắt lỗ ĐC: <{psl_w:,.0f}đ ({sl_pct_w:.1f}%)")
 ____________________st.write(f"• 🎯 Mục tiêu sóng lớn: {ptp_w:,.0f}đ ({tp_pct_w:+.1f}%)")
 ____________________st.write(f"• 💼 Đi vốn gợi ý: {sh_w:,} CP (~{(sh_w * pc)/1e6:,.1f}tr)" if sh_w > 0 else "• 💼 Đi vốn: 0 CP (Vượt 2% rủi ro)")
 ________else:
 ____________st.info("Chưa có cổ phiếu nào vượt qua đầy đủ 9 bước kiểm soát của Master Simulation Engine để nắm giữ trung hạn.")
-________# HANG 3: AI DU BAO CO PHIEU TANG TIEP TAI PHIEN CHIEU T+2 (UNG VIEN TANG 2 PHIEN + QUA MASTER GATE)
-________st.markdown("### 🔥 HÀNG 3: AI DỰ BÁO CỔ PHIẾU TĂNG TIẾP (Phiên chiều T+2 — Đã qua Master Gate)")
+________# HANG 3: AI DU BAO CO PHIEU TANG TIEP TAI PHIEN CHIEU T+2 (XEP HANG THEO T2_COMPOSITE SAU KHI QUA MASTER GATE)
+________st.markdown(f"### 🔥 HÀNG 3: AI DỰ BÁO CỔ PHIẾU TĂNG TIẾP (Phiên chiều T+2 | Chi phí {ROUNDTRIP_COST_PCT:.2f}% — Đã qua Master Gate)")
 ________cond_t2_cont = (
 ____________(df_raw["Master Gate (T+2)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Ret_2D"] > 0.0) &
 ____________(df_raw["AI_Prob_T2"] >= 50.0)
 ________)
-________picks_t2_list = _pick_validated_top(df_raw[cond_t2_cont], ["AI_Prob_T2", "Alpha (100đ)", "Ret_2D"], sim_map_t2, max_per_sector=2, top_n=5)
+________picks_t2_list = _pick_validated_top(df_raw[cond_t2_cont], ["T2_Composite", "AI_Prob_T2", "Ret_2D"], sim_map_t2, max_per_sector=2, top_n=5)
 ________blocked_t2_df = df_raw[(df_raw["Is_Liquid"] == True) & (df_raw["Ret_2D"] > 0.0) & (~df_raw["Master Gate (T+2)"].isin(["APPROVED", "WARNING"]))]
 ________if picks_t2_list:
 ____________stcols = st.columns(len(picks_t2_list))
@@ -2779,8 +2794,8 @@ ________________gate_st2 = sim_s2["status"]
 ________________eff_v2 = nav_tab2 * sim_s2["scale"]
 ________________sh_s2 = min((int((eff_v2 * 0.02)/max(pc_s2 - psl_s2, 10.0)) // 100) * 100, (int(eff_v2/pc_s2) // 100) * 100) if eff_v2 > 0 else 0
 ________________with stcols[idx]:
-____________________st.success(f"**#{idx+1}. {sym_s2} ({sr['Sàn']})** | {sr['Ngành']} | Gate: **[{gate_st2}]**\n\nGiá TT: **{pc_s2:,.0f}đ** | Biến động 2P: **{sr['Biến động 2P']}**")
-____________________st.write(f"• 🤖 AI Prob T+2: {sr['AI_Prob_T2']:.1f}% | Prob of Loss: {sim_s2['probabilities']['prob_loss_t2']:.1f}%")
+____________________st.success(f"#{idx+1}. {sym_s2} ({sr['Sàn']}) | Gate: [{gate_st2}] | Comp: {sr['T2_Composite']}/100\n\nGiá TT: {pc_s2:,.0f}đ | Biến động 2P: {sr['Biến động 2P']} | MomQ: {sr['Mom_Quality']}/100")
+____________________st.write(f"• 🤖 AI Prob T+2: {sr['AI_Prob_T2']:.1f}% | MC Up/Loss: {sim_s2['probabilities']['mc_prob_up_t2']:.1f}% / {sim_s2['probabilities']['mc_prob_loss_t2']:.1f}%")
 ____________________st.write(f"• 💰 Expected Return T+2: {sim_s2['expected_ret_t2']:+.2f}% | Risk Range: {sim_s2['risk_range_t2']}")
 ____________________st.write(f"• 🛡️ Data Score: {sr['Điểm DL']} | Cắt lỗ: <{psl_s2:,.0f}đ | Chốt lời: {ptp_s2:,.0f}đ")
 ____________________st.caption(f"📋 Decision Reason: {sim_s2['decision_reason']}")
@@ -2791,7 +2806,7 @@ ________________________st.write("• 💼 Đi vốn: 0 CP (Vượt 2% rủi ro)
 ________else:
 ____________st.info("Hiện chưa có cổ phiếu tăng 2 phiên nào vượt qua được bộ lọc rủi ro T+2 của Master Simulation Gate.")
 ________if not blocked_t2_df.empty:
-____________blk_syms = [f"{r['Mã CP']} (2P: {r['Biến động 2P']} | AI T+2: {r['AI_Prob_T2']:.0f}%)" for _, r in blocked_t2_df.sort_values(by=["AI_Prob_T2", "Ret_2D"], ascending=False).head(8).iterrows()]
+____________blk_syms = [f"{r['Mã CP']} (2P: {r['Biến động 2P']} | AI T+2: {r['AI_Prob_T2']:.0f}% | MomQ: {r['Mom_Quality']:.0f})" for _, r in blocked_t2_df.sort_values(by=["T2_Composite", "AI_Prob_T2"], ascending=False).head(8).iterrows()]
 ____________st.caption(f"🚫 Danh sách theo dõi ứng viên tăng 2 phiên (Không thuộc Top Picks — Đã bị Master Gate T+2 chặn): {', '.join(blk_syms)}")
 ________st.markdown("### 📋 Bảng Tra Cứu Toàn Thị Trường (Bao gồm cả mã APPROVED, WARNING & REJECTED)")
 ________df_res = df_raw.sort_values(by=["Alpha (100đ)", "Điểm Số", "GTGD TB20 (Tỷ)"], ascending=[False, False, False])
@@ -2807,10 +2822,10 @@ ________________elif "ĐỘI LÁI" in dk: df_res = df_res[df_res["Radar Đội L
 ________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)"], errors="ignore")
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite"], errors="ignore")
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_6.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_7.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Paper Trading & Event Ledger Thực Chiến (Vòng Đời OPEN/CLOSED + Kiểm Soát Sức Mua + GitHub Sync)")
 ____j_stat_now = st.session_state.get("journal_status", "OK")
@@ -2957,7 +2972,7 @@ ________if bang_cd:
 ____________st.dataframe(pd.DataFrame(bang_cd), use_container_width=True, hide_index=True)
 ____else:
 ________st.info("Sổ cái Paper Trading hiện đang trống (hoặc chưa kết nối được GitHub). Hãy nhập lệnh ở form trên để bắt đầu theo dõi mô phỏng thực chiến.")
-____# Gop nhat ky tin hieu bi tu choi trong phien vao Event Ledger & hien thi toan bo lich su doi chung
+____# Gop nhat ky tin hieu trong phien vao Event Ledger voi day du truong truy nguyen V10.0.7
 ____if st.session_state.get("rejected_signals"):
 ________existing_keys = {str(x.get("key", "")) for x in st.session_state.event_ledger}
 ________new_added = False
@@ -2966,11 +2981,19 @@ ____________rk = str(rj.get("key", ""))
 ____________if rk and rk not in existing_keys:
 ________________st.session_state.event_ledger.append({
 ____________________"key": rk,
+____________________"Prediction_ID": rj.get("Prediction_ID", rk),
+____________________"Scan_ID": rj.get("Scan_ID", ""),
 ____________________"Thời gian": rj.get("Thời gian", ""),
+____________________"Data_Timestamp": rj.get("Data_Timestamp", ""),
+____________________"Model_Version": rj.get("Model_Version", MODEL_VERSION),
+____________________"Cost_Pct": rj.get("Cost_Pct", f"{ROUNDTRIP_COST_PCT:.2f}%"),
 ____________________"Loại sự kiện": f"SIGNAL_{rj.get('Trạng thái', 'REJECTED')}",
 ____________________"Mã CP": rj.get("Mã CP", ""),
 ____________________"Khung": rj.get("Khung", "T3"),
 ____________________"Giá": rj.get("Giá lúc phát tín hiệu", 0),
+____________________"Evaluation_Date": rj.get("Evaluation_Date", ""),
+____________________"Realized_Return": rj.get("Realized_Return", "PENDING"),
+____________________"Outcome": rj.get("Outcome", "PENDING"),
 ____________________"Chi tiết": f"[{rj.get('Mẫu hình gốc', '')}] {rj.get('Lý do Master Engine từ chối', '')}"
 ________________})
 ________________existing_keys.add(rk)

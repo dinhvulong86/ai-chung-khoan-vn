@@ -193,7 +193,7 @@ ____# Bo tu dong doi chieu ket qua thuc te (Chong cham 2 lan theo cap Prediction
 ____if not events:
 ________return events, 0
 ____updated_cnt = 0
-____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "SUSPENDED", "LEGACY_INCOMPLETE", "INVALID_COST_DATA"}
+____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "NO_VOLUME_DATA", "SUSPENDED", "LEGACY_INCOMPLETE", "INVALID_COST_DATA"}
 ____evaluated_pairs = set()
 ____for ev in events:
 ________ev_type = str(ev.get("Loại sự kiện", ""))
@@ -219,19 +219,20 @@ ____________ev["Outcome"] = "LEGACY_INCOMPLETE"
 ____________updated_cnt += 1
 ____________if pair_key: evaluated_pairs.add(pair_key)
 ____________continue
-________# 1. Xac thuc Data_Timestamp hop le va khong nam sau ngay du bao
+________# 1. Bat buoc ca Data_Timestamp lan Prediction_Timestamp ton tai, parse hop le va dt_data <= dt_pred
 ________raw_data_ts = ev.get("Data_Timestamp")
 ________data_ts = str(raw_data_ts).strip()[:10] if (raw_data_ts is not None and pd.notna(raw_data_ts) and str(raw_data_ts).strip().lower() not in ("", "nan", "none")) else ""
-________raw_pred_ts = ev.get("Prediction_Timestamp", ev.get("Thời gian", ""))
+________raw_pred_ts = ev.get("Prediction_Timestamp")
+________if raw_pred_ts is None or (isinstance(raw_pred_ts, float) and np.isnan(raw_pred_ts)) or str(raw_pred_ts).strip().lower() in ("", "nan", "none"):
+____________raw_pred_ts = ev.get("Thời gian")
 ________pred_ts = str(raw_pred_ts).strip()[:10] if (raw_pred_ts is not None and pd.notna(raw_pred_ts) and str(raw_pred_ts).strip().lower() not in ("", "nan", "none")) else ""
 ________try:
-____________if len(data_ts) != 10:
-________________raise ValueError("Missing Data_Timestamp")
+____________if len(data_ts) != 10 or len(pred_ts) != 10:
+________________raise ValueError("Missing Data_Timestamp or Prediction_Timestamp")
 ____________dt_data = datetime.strptime(data_ts, "%Y-%m-%d").date()
-____________if len(pred_ts) == 10:
-________________dt_pred = datetime.strptime(pred_ts, "%Y-%m-%d").date()
-________________if dt_data > dt_pred:
-____________________raise ValueError("Data_Timestamp > Prediction_Timestamp")
+____________dt_pred = datetime.strptime(pred_ts, "%Y-%m-%d").date()
+____________if dt_data > dt_pred:
+________________raise ValueError("Data_Timestamp > Prediction_Timestamp")
 ________except Exception:
 ____________ev["Outcome"] = "LEGACY_INCOMPLETE"
 ____________updated_cnt += 1
@@ -273,16 +274,10 @@ ________________continue
 ____________sub_w = df_after.iloc[:req_bars]
 ____________ev_date = str(sub_w["time"].iloc[-1])
 ____________ev["Evaluation_Date"] = ev_date
-____________# 3. Phan biet SUSPENDED (volume == 0) voi NO_VALID_PRICE (loi cau truc gia OHLC)
+____________# 3. Gan nhan trung thuc NO_VOLUME_DATA khi volume <= 0 (khong ket luan dinh chi giao dich)
 ____________if (sub_w["volume"] <= 0).any():
 ________________ev["Realized_Return"] = "N/A"
-________________ev["Outcome"] = "SUSPENDED"
-________________updated_cnt += 1
-________________if pair_key: evaluated_pairs.add(pair_key)
-________________continue
-____________if (sub_w["open"] <= 0).any() or (sub_w["close"] <= 0).any() or (sub_w["high"] < sub_w["low"]).any():
-________________ev["Realized_Return"] = "N/A"
-________________ev["Outcome"] = "NO_VALID_PRICE"
+________________ev["Outcome"] = "NO_VOLUME_DATA"
 ________________updated_cnt += 1
 ________________if pair_key: evaluated_pairs.add(pair_key)
 ________________continue
@@ -1183,17 +1178,23 @@ ____________hgb = HistGradientBoostingClassifier(max_iter=120, max_depth=4, lear
 ____________lr = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(X_tr_s, y_tr)
 ____________lr_only_te = lr.predict_proba(X_te_s)[:, 1]
 ____________raw_te = 0.7 * hgb.predict_proba(X_te_s)[:, 1] + 0.3 * lr_only_te
-____________cal_mid = max(len(raw_te) // 2, 20)
-____________if len(np.unique(y_te[:cal_mid])) < 2:
+____________# Chia Calibration vs Evaluation theo ngay giao dich (khong cat ngang cung 1 phien, khong fallback chia theo dong)
+____________te_dates = sorted(te_df['time'].unique())
+____________if len(te_dates) < 6:
 ________________continue
-____________cal_lr = LogisticRegression(C=1.0).fit(raw_te[:cal_mid].reshape(-1, 1), y_te[:cal_mid])
-____________eval_df = te_df.iloc[cal_mid:].copy()
-____________if len(eval_df) < 30:
+____________cal_dates_set = set(te_dates[:len(te_dates) // 2])
+____________cal_mask = te_df['time'].isin(cal_dates_set).values
+____________eval_mask = ~cal_mask
+____________y_cal = y_te[cal_mask]
+____________y_eval = y_te[eval_mask]
+____________if len(y_cal) < 25 or len(y_eval) < 25 or len(np.unique(y_cal)) < 2 or len(np.unique(y_eval)) < 2:
 ________________continue
-____________oos_p = cal_lr.predict_proba(raw_te[cal_mid:].reshape(-1, 1))[:, 1]
+____________cal_lr = LogisticRegression(C=1.0).fit(raw_te[cal_mask].reshape(-1, 1), y_cal)
+____________eval_df = te_df.loc[eval_mask].copy()
+____________oos_p = cal_lr.predict_proba(raw_te[eval_mask].reshape(-1, 1))[:, 1]
 ____________q85_fold = float(np.quantile(oos_p, 0.85))
 ____________eval_df['prob'] = oos_p
-____________eval_df['prob_lr'] = lr_only_te[cal_mid:]
+____________eval_df['prob_lr'] = lr_only_te[eval_mask]
 ____________eval_df['is_top15'] = (oos_p >= q85_fold).astype(int)
 ____________# Tinh Top 15% doc lap ben trong tung nhom (Fold x Regime), chi xep hang khi Regime trong Fold co >= 5 mau
 ____________top15_reg_flags = np.zeros(len(eval_df), dtype=int)
@@ -3156,6 +3157,14 @@ ________existing_keys = {str(x.get("key", "")) for x in st.session_state.event_l
 ________for rj in st.session_state.rejected_signals:
 ____________rk = str(rj.get("key", ""))
 ____________if rk and rk not in existing_keys:
+________________raw_c_rj = rj.get("roundtrip_cost_pct")
+________________try:
+____________________valid_c_rj = float(raw_c_rj) if (raw_c_rj is not None and pd.notna(raw_c_rj) and str(raw_c_rj).strip() != "") else None
+____________________if valid_c_rj is not None and not (0.0 < valid_c_rj <= 5.0):
+________________________valid_c_rj = None
+________________except Exception:
+____________________valid_c_rj = None
+________________init_outcome = rj.get("Outcome", "PENDING") if valid_c_rj is not None else "LEGACY_INCOMPLETE"
 ________________st.session_state.event_ledger.append({
 ____________________"key": rk,
 ____________________"Prediction_ID": rj.get("Prediction_ID", rk),
@@ -3163,14 +3172,14 @@ ____________________"Scan_ID": rj.get("Scan_ID", ""),
 ____________________"Prediction_Timestamp": rj.get("Prediction_Timestamp", rj.get("Thời gian", "")),
 ____________________"Data_Timestamp": rj.get("Data_Timestamp", ""),
 ____________________"Model_Version": rj.get("Model_Version", MODEL_VERSION),
-____________________"roundtrip_cost_pct": float(rj.get("roundtrip_cost_pct", ROUNDTRIP_COST_PCT)),
+____________________"roundtrip_cost_pct": valid_c_rj,
 ____________________"Loại sự kiện": f"SIGNAL_{rj.get('Trạng thái', 'REJECTED')}",
 ____________________"Mã CP": rj.get("Mã CP", ""),
 ____________________"Khung": rj.get("Khung", "T3"),
 ____________________"Giá": rj.get("Giá lúc phát tín hiệu", 0),
 ____________________"Evaluation_Date": rj.get("Evaluation_Date", ""),
-____________________"Realized_Return": rj.get("Realized_Return", "PENDING"),
-____________________"Outcome": rj.get("Outcome", "PENDING"),
+____________________"Realized_Return": rj.get("Realized_Return", "PENDING") if valid_c_rj is not None else "N/A",
+____________________"Outcome": init_outcome,
 ____________________"Chi tiết": f"[{rj.get('Mẫu hình gốc', '')}] {rj.get('Lý do Master Engine từ chối', '')}"
 ________________})
 ________________existing_keys.add(rk)

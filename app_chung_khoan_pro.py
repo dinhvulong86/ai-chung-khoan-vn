@@ -193,7 +193,7 @@ ____# Bo tu dong doi chieu ket qua thuc te (Idempotent: chi cham 1 lan, dung chi
 ____if not events:
 ________return events, 0
 ____updated_cnt = 0
-____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "SUSPENDED"}
+____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "SUSPENDED", "LEGACY_INCOMPLETE"}
 ____for ev in events:
 ________ev_type = str(ev.get("Loại sự kiện", ""))
 ________if not ev_type.startswith("SIGNAL_"):
@@ -204,10 +204,14 @@ ____________continue
 ________sym = str(ev.get("Mã CP", "")).upper().strip()
 ________horizon = str(ev.get("Khung", "T2")).upper().strip()
 ________entry_p = float(ev.get("Giá", 0) or 0)
-________sig_ts = str(ev.get("Prediction_Timestamp", ev.get("Thời gian", "")))[:10]
-________data_ts = str(ev.get("Data_Timestamp", sig_ts))[:10]
-________base_date = data_ts if len(data_ts) == 10 else sig_ts
-________if not sym or entry_p <= 0 or len(base_date) != 10:
+________raw_data_ts = ev.get("Data_Timestamp")
+________data_ts = str(raw_data_ts).strip()[:10] if (raw_data_ts is not None and pd.notna(raw_data_ts) and str(raw_data_ts).strip().lower() not in ("", "nan", "none")) else ""
+________if len(data_ts) != 10:
+____________ev["Outcome"] = "LEGACY_INCOMPLETE"
+____________updated_cnt += 1
+____________continue
+________base_date = data_ts
+________if not sym or entry_p <= 0:
 ____________continue
 ________raw_cost = ev.get("roundtrip_cost_pct", ev.get("Cost_Pct", 0.60))
 ________try:
@@ -1137,9 +1141,11 @@ ____________eval_df = te_df.iloc[cal_mid:].copy()
 ____________if len(eval_df) < 30:
 ________________continue
 ____________oos_p = cal_lr.predict_proba(raw_te[cal_mid:].reshape(-1, 1))[:, 1]
+____________q85_fold = float(np.quantile(oos_p, 0.85))
 ____________eval_df['prob'] = oos_p
 ____________eval_df['prob_lr'] = lr_only_te[cal_mid:]
-____________oos_records.append(eval_df[['prob', 'prob_lr', 'base_trend', 'y', 'ret_net', 'regime', 'sector']])
+____________eval_df['is_top15'] = (oos_p >= q85_fold).astype(int)
+____________oos_records.append(eval_df[['prob', 'prob_lr', 'is_top15', 'base_trend', 'y', 'ret_net', 'regime', 'sector']])
 ____________b_fold = float(brier_score_loss(eval_df['y'].values, oos_p))
 ____________fold_briers.append(b_fold)
 ____________wf_folds.append({"Cửa sổ WF": f"Fold {f_idx} ({te_start_date} -> {te_end_date})", "Số mẫu OOS": len(eval_df), "Brier Score": round(b_fold, 4), "Tỷ lệ thắng thực": f"{eval_df['y'].mean()*100:.1f}%"})
@@ -1152,19 +1158,24 @@ ____________return None
 ________df_oos = pd.concat(oos_records, ignore_index=True)
 ________brier = float(brier_score_loss(df_oos['y'].values, df_oos['prob'].values))
 ________brier_lr = float(brier_score_loss(df_oos['y'].values, df_oos['prob_lr'].values))
-________base_prob_const = np.full(len(df_oos), float(df_oos['y'].mean()))
+________base_rate_all = float(df_oos['y'].mean())
+________base_prob_const = np.full(len(df_oos), base_rate_all)
 ________brier_base = float(brier_score_loss(df_oos['y'].values, base_prob_const))
 ________preds_hi = (df_oos['prob'].values >= 0.50).astype(int)
-________prec = float(precision_score(df_oos['y'].values, preds_hi, zero_division=0)) if preds_hi.sum() > 0 else float(df_oos['y'].mean())
+________prec = float(precision_score(df_oos['y'].values, preds_hi, zero_division=0)) if preds_hi.sum() > 0 else base_rate_all
 ________oos_ret_hi = round(float(df_oos.loc[df_oos['prob'] >= 0.50, 'ret_net'].mean()), 2) if (df_oos['prob'] >= 0.50).sum() > 0 else round(float(df_oos['ret_net'].mean()), 2)
-________# Benchmark Challenger Table (So sanh HGB+LR Ensemble vs Logistic Regression vs Baseline Xu huong)
+________# Benchmark Challenger Table (So sanh HGB+LR Ensemble vs Top 15% WF vs Logistic Regression vs Baseline)
 ________sub_ens = df_oos[df_oos['prob'] >= 0.50]
+________sub_top15 = df_oos[df_oos['is_top15'] == 1]
 ________sub_lr = df_oos[df_oos['prob_lr'] >= 0.50]
 ________sub_tr = df_oos[df_oos['base_trend'] == 1]
+________wr_top15 = float(sub_top15['y'].mean()) if len(sub_top15) > 0 else 0.0
+________lift_top15 = round(wr_top15 / max(base_rate_all, 1e-6), 2) if len(sub_top15) > 0 else 0.0
 ________benchmark_rows = [
-____________{"Mô hình Đối Chứng": "1. HGB + LR Ensemble (Chính)", "Brier Score (Thấp=Tốt)": round(brier, 4), "Số kèo chọn": len(sub_ens), "Tỷ lệ thắng OOS": f"{sub_ens['y'].mean()*100:.1f}%" if len(sub_ens) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_ens['ret_net'].mean():+.2f}%" if len(sub_ens) > 0 else "N/A"},
-____________{"Mô hình Đối Chứng": "2. Logistic Regression Thuần", "Brier Score (Thấp=Tốt)": round(brier_lr, 4), "Số kèo chọn": len(sub_lr), "Tỷ lệ thắng OOS": f"{sub_lr['y'].mean()*100:.1f}%" if len(sub_lr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_lr['ret_net'].mean():+.2f}%" if len(sub_lr) > 0 else "N/A"},
-____________{"Mô hình Đối Chứng": "3. Baseline Theo Xu Hướng", "Brier Score (Thấp=Tốt)": round(brier_base, 4), "Số kèo chọn": len(sub_tr), "Tỷ lệ thắng OOS": f"{sub_tr['y'].mean()*100:.1f}%" if len(sub_tr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_tr['ret_net'].mean():+.2f}%" if len(sub_tr) > 0 else "N/A"}
+____________{"Mô hình Đối Chứng": "1. HGB + LR Ensemble (>= 50%)", "Brier Score (Thấp=Tốt)": round(brier, 4), "Số kèo chọn": len(sub_ens), "Tỷ lệ thắng OOS": f"{sub_ens['y'].mean()*100:.1f}%" if len(sub_ens) > 0 else "N/A", "Lift vs Base": f"{(sub_ens['y'].mean()/max(base_rate_all,1e-6)):.2f}x" if len(sub_ens) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_ens['ret_net'].mean():+.2f}%" if len(sub_ens) > 0 else "N/A"},
+____________{"Mô hình Đối Chứng": f"2. HGB + LR Top 15% WF (Base {base_rate_all*100:.1f}%)", "Brier Score (Thấp=Tốt)": round(brier, 4), "Số kèo chọn": len(sub_top15), "Tỷ lệ thắng OOS": f"{wr_top15*100:.1f}%" if len(sub_top15) > 0 else "N/A", "Lift vs Base": f"{lift_top15:.2f}x" if len(sub_top15) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_top15['ret_net'].mean():+.2f}%" if len(sub_top15) > 0 else "N/A"},
+____________{"Mô hình Đối Chứng": "3. Logistic Regression Thuần (>= 50%)", "Brier Score (Thấp=Tốt)": round(brier_lr, 4), "Số kèo chọn": len(sub_lr), "Tỷ lệ thắng OOS": f"{sub_lr['y'].mean()*100:.1f}%" if len(sub_lr) > 0 else "N/A", "Lift vs Base": f"{(sub_lr['y'].mean()/max(base_rate_all,1e-6)):.2f}x" if len(sub_lr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_lr['ret_net'].mean():+.2f}%" if len(sub_lr) > 0 else "N/A"},
+____________{"Mô hình Đối Chứng": "4. Baseline Theo Xu Hướng", "Brier Score (Thấp=Tốt)": round(brier_base, 4), "Số kèo chọn": len(sub_tr), "Tỷ lệ thắng OOS": f"{sub_tr['y'].mean()*100:.1f}%" if len(sub_tr) > 0 else "N/A", "Lift vs Base": f"{(sub_tr['y'].mean()/max(base_rate_all,1e-6)):.2f}x" if len(sub_tr) > 0 else "N/A", "Lãi/Lỗ TB sau phí": f"{sub_tr['ret_net'].mean():+.2f}%" if len(sub_tr) > 0 else "N/A"}
 ________]
 ________# Dong bo 5 dai chia giua ECE va bang Calibration (0-50%, 50-60%, 60-70%, 70-80%, >=80%)
 ________ece_val = 0.0
@@ -1203,14 +1214,19 @@ ________________drift_msg = f"Cảnh báo suy giảm độ chính xác gần đ�
 ________regime_rows = list()
 ________for reg_name in ["BULL", "SIDEWAY", "BEAR"]:
 ____________sub_reg_all = df_oos[df_oos['regime'] == reg_name]
+____________base_r = float(sub_reg_all['y'].mean()) if len(sub_reg_all) > 0 else 0.0
 ____________b_reg = round(float(brier_score_loss(sub_reg_all['y'].values, sub_reg_all['prob'].values)), 4) if len(sub_reg_all) >= 10 else "Ít mẫu"
-____________sub_r = sub_reg_all[sub_reg_all['prob'] >= 0.50]
+____________sub_r_top15 = sub_reg_all[sub_reg_all['is_top15'] == 1]
+____________wr_r15 = float(sub_r_top15['y'].mean()) if len(sub_r_top15) > 0 else 0.0
+____________lift_r15 = round(wr_r15 / max(base_r, 1e-6), 2) if len(sub_r_top15) > 0 else 0.0
 ____________regime_rows.append({
 ________________"Trạng thái Thị trường": reg_name,
-________________"Brier Regime (OOS)": b_reg,
-________________"Số kèo AI >= 50%": len(sub_r),
-________________"Tỷ lệ thắng": f"{sub_r['y'].mean()*100:.1f}%" if len(sub_r) > 0 else "N/A",
-________________"Lãi/Lỗ TB sau phí": f"{sub_r['ret_net'].mean():+.2f}%" if len(sub_r) > 0 else "N/A"
+________________"Brier (OOS)": b_reg,
+________________"Base Rate": f"{base_r*100:.1f}%" if len(sub_reg_all) > 0 else "N/A",
+________________"Mẫu Top 15%": len(sub_r_top15),
+________________"Thắng Top 15%": f"{wr_r15*100:.1f}%" if len(sub_r_top15) > 0 else "N/A",
+________________"Lift": f"{lift_r15:.2f}x" if len(sub_r_top15) > 0 else "N/A",
+________________"Lãi TB Top 15%": f"{sub_r_top15['ret_net'].mean():+.2f}%" if len(sub_r_top15) > 0 else "N/A"
 ____________})
 ________sector_rows = list()
 ________for sec_n, grp_s in df_oos.groupby('sector'):
@@ -2612,7 +2628,7 @@ ____if st.session_state.get("scan_kq") and cost_mismatch:
 ________st.warning(f"⚠️ **Cấu hình chi phí đã thay đổi** (Kết quả cũ quét lúc `{sm.get('scanned_at')}` dùng phí **{sm.get('cost_pct'):.2f}%**, hiện tại đang chọn **{ROUNDTRIP_COST_PCT:.2f}%**). Kết quả cũ đã được vô hiệu hóa — Hãy bấm **⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay** để tính toán lại theo chi phí mới!")
 ____elif st.session_state.get("scan_kq"):
 ________if isinstance(sm, dict):
-____________st.caption(f"📡 **Báo cáo Độ bao phủ Quét (Scan Coverage):** Đạt dữ liệu chuẩn **{sm['ok']}/{sm['total']} mã ({sm['cov_pct']}%)** trong **{sm['sec']} giây** • Thiếu nến/thanh khoản: **{sm['skip']}** • Lỗi API: **{sm['err']}** • Chi phí khóa: **{sm.get('cost_pct', ROUNDTRIP_COST_PCT):.2f}%** ({sm.get('scanned_at', '')})")
+____________st.caption(f"📡 **Báo cáo Độ bao phủ Quét (`{st.session_state.get('scan_id', 'N/A')}`):** Đạt dữ liệu chuẩn **{sm['ok']}/{sm['total']} mã ({sm['cov_pct']}%)** trong **{sm['sec']} giây** • Thiếu nến/thanh khoản: **{sm['skip']}** • Lỗi API: **{sm['err']}** • Chi phí khóa: **{sm.get('cost_pct', ROUNDTRIP_COST_PCT):.2f}%** ({sm.get('scanned_at', '')})")
 ________df_raw = pd.DataFrame(st.session_state.scan_kq)
 ________# Tinh bang xep hang Suc manh Song Nganh (Sector Rotation)
 ________df_sec_valid = df_raw[df_raw["Ngành"] != "Khác"].copy()
@@ -2911,9 +2927,11 @@ ________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] 
 ________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
 ________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite"], errors="ignore")
+________df_res["Scan_ID"] = scan_id_now
+________df_res = df_res.rename(columns={"Khuyến nghị": "Mẫu hình Kỹ thuật (Chưa qua Gate)"})
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)
 ________csv_scan = df_res.to_csv(index=False).encode('utf-8-sig')
-________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name="top_co_phieu_alpha_v10_0_7.csv", mime="text/csv")
+________st.download_button("📥 Tải Bảng Xếp Hạng Cổ Phiếu về máy (CSV)", data=csv_scan, file_name=f"top_co_phieu_alpha_{scan_id_now}.csv", mime="text/csv")
 with tab3:
 ____st.subheader("📝 Paper Trading & Event Ledger Thực Chiến (Vòng Đời OPEN/CLOSED + Kiểm Soát Sức Mua + GitHub Sync)")
 ____j_stat_now = st.session_state.get("journal_status", "OK")

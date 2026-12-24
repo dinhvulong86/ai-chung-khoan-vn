@@ -238,10 +238,8 @@ ____________ev["Outcome"] = "LEGACY_INCOMPLETE"
 ____________updated_cnt += 1
 ____________if pair_key: evaluated_pairs.add(pair_key)
 ____________continue
-________# 2. Xac thuc roundtrip_cost_pct (%) bat bien — tuyet doi khong fallback 0.60%
+________# 2. Xac thuc roundtrip_cost_pct (%) bat bien — chi doc duy nhat roundtrip_cost_pct, thieu la LEGACY_INCOMPLETE
 ________raw_cost = ev.get("roundtrip_cost_pct")
-________if raw_cost is None or (isinstance(raw_cost, float) and np.isnan(raw_cost)) or str(raw_cost).strip().lower() in ("", "nan", "none"):
-____________raw_cost = ev.get("Cost_Pct")
 ________if raw_cost is None or (isinstance(raw_cost, float) and np.isnan(raw_cost)) or str(raw_cost).strip().lower() in ("", "nan", "none"):
 ____________ev["Outcome"] = "LEGACY_INCOMPLETE"
 ____________updated_cnt += 1

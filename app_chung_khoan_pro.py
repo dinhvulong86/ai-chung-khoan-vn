@@ -14,10 +14,18 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.6-Institutional"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.6 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.6)")
-st.markdown("Phiên bản **V10.0.6 – Institutional Intelligence**: **High-Speed Scan & Coverage • Row 3 T+2 Continuation AI • Model Benchmark • Global Macro • Master Gate Lock**.")
+MODEL_VERSION = "V10.0.7-Institutional"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.7 - Institutional Intelligence)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.7)")
+st.markdown("Phiên bản **V10.0.7 – Institutional Intelligence**: **Strict T+2 AI Isolation • 4-State News • Momentum Quality • T2 Composite Score • 5-Band Calibration & Tracking**.")
+cost_col1, cost_col2 = st.columns((1.6, 3.4))
+ROUNDTRIP_COST_PCT = cost_col1.selectbox(
+____"⚙️ Chi phí khứ hồi giả định (Phí mua + Bán/Thuế + Trượt giá):",
+____options=[0.30, 0.60, 0.90, 1.20],
+____index=1,
+____format_func=lambda x: f"{x:.2f}% (Mua {x*0.25:.2f}% + Bán/Thuế {x*0.50:.2f}% + Trượt giá {x*0.25:.2f}%)"
+)
+cost_col2.caption("📌 **Đồng bộ toàn hệ thống:** Mức chi phí này được áp dụng nhất quán cho nhãn huấn luyện AI, kiểm định OOS, mô phỏng Monte Carlo T+2, Historical Analogs và đóng băng theo từng bản ghi Event Ledger.")
 if st.button("🔄 Làm mới dữ liệu trực tiếp (Xóa Cache & Cập nhật giá mới nhất)"):
 ____st.cache_data.clear()
 ____st.cache_resource.clear()
@@ -809,13 +817,14 @@ ____pos_kw = ("lãi kỷ lục", "tăng trưởng mạnh", "chia cổ tức", "t
 ____headlines = list()
 ____score = 0
 ____rss_ok = False
+____checked_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M")
 ____try:
 ________rss_base = base64.b64decode("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==").decode()
 ________rss_url = f"{rss_base}co+phieu+{sym}+when:5d&hl=vi&gl=VN&ceid=VN:vi"
 ________res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
 ________if res.status_code == 200:
-____________rss_ok = True
 ____________root = ET.fromstring(res.text)
+____________rss_ok = True
 ____________for item in root.findall(".//item")[:8]:
 ________________title = (item.findtext("title") or "").strip()
 ________________if sym not in title.upper():
@@ -837,10 +846,16 @@ ________else:
 ____________record_api_status("News_Stock_RSS", False, f"{sym}: HTTP {res.status_code}")
 ____except Exception as e:
 ________record_api_status("News_Stock_RSS", False, f"{sym}: {str(e)[:80]}")
-____# Quy doi News_Risk_Score ve thang chuan -100 den +100 tach biet voi Macro
-____news_risk_score = int(np.clip(score * 35, -100, 100)) if rss_ok else -15
-____status = "BAD" if (score <= -2 or news_risk_score <= -50) else ("GOOD" if (score >= 2 or news_risk_score >= 50) else "NEUTRAL")
-____return {"status": status, "score": score, "news_risk_score": news_risk_score, "rss_ok": rss_ok, "headlines": headlines}
+____if not rss_ok:
+________return {"status": "NEWS_UNAVAILABLE", "score": 0, "news_risk_score": None, "rss_ok": False, "checked_ts": checked_ts, "headlines": headlines}
+____news_risk_score = int(np.clip(score * 35, -100, 100))
+____if score <= -2 or news_risk_score <= -50:
+________status = "NEWS_BAD"
+____elif score >= 2 or news_risk_score >= 50:
+________status = "NEWS_GOOD"
+____else:
+________status = "NEWS_CLEAR"
+____return {"status": status, "score": score, "news_risk_score": news_risk_score, "rss_ok": True, "checked_ts": checked_ts, "headlines": headlines}
 def get_vnindex_regime(exchange: str = "HOSE") -> dict:
 ____idx_sym = "HNXINDEX" if exchange.upper() == "HNX" else "VNINDEX"
 ____idx_name = "HNX-INDEX" if idx_sym == "HNXINDEX" else "VN-INDEX"
@@ -938,8 +953,9 @@ ____df_m['CMF_Safe'] = df_m['CMF_20'].fillna(0.0)
 ____df_m = extract_adaptive_pattern_features(df_m)
 ____return df_m
 @st.cache_resource(ttl=3600, show_spinner=False)
-def train_global_cross_sectional_ai(model_version: str = MODEL_VERSION, latest_date: str = ""):
-____# Validation Engine (V10.0.4): Walk-Forward 3 cua so cho T+2 Chieu, T+3 & T+10 + Model Benchmark Challenger + ECE Calibration
+def train_global_cross_sectional_ai(model_version: str = MODEL_VERSION, latest_date: str = "", roundtrip_cost_pct: float = 0.60):
+____# Validation Engine (V10.0.7): Dong bo chi phi khu hoi + Walk-Forward 3 cua so + Calibration 5 dai chi tiet
+____cost_dec = float(roundtrip_cost_pct) / 100.0
 ____anchor_tickers = (
 ________'SSI','VCI','HCM','MBS','SHS','VIX','FTS','BSI','CTS','AGR','ORS','BVS',
 ________'MBB','TCB','ACB','CTG','BID','STB','VPB','HDB','SHB','VCB','MSB','TPB','OCB','EIB','LPB',
@@ -969,17 +985,17 @@ ____________fut_close_t2 = df_m['close'].shift(-2)
 ____________fut_mid_t2 = (df_m['open'].shift(-2) + df_m['close'].shift(-2)) * 0.5
 ____________fut_exec_t2 = np.minimum(fut_close_t2, fut_mid_t2)
 ____________fut_min_t2 = df_m['low'].rolling(2).min().shift(-2)
-____________ret2_net = ((fut_exec_t2 - df_m['close']) / df_m['close']) - 0.006
+____________ret2_net = ((fut_exec_t2 - df_m['close']) / df_m['close']) - cost_dec
 ____________y2 = ((ret2_net >= 0.010) & ((fut_min_t2 - df_m['close']) / df_m['close'] > -0.045)).astype(int)
 ____________# 2. Cua so chot loi ngan han T+2 den T+5
 ____________fut_max_2_5 = df_m['high'].rolling(4).max().shift(-5)
 ____________fut_min_1_5 = df_m['low'].rolling(5).min().shift(-5)
-____________ret3_net = ((fut_max_2_5 - df_m['close']) / df_m['close']) - 0.006
+____________ret3_net = ((fut_max_2_5 - df_m['close']) / df_m['close']) - cost_dec
 ____________y3 = ((ret3_net >= 0.022) & ((fut_min_1_5 - df_m['close']) / df_m['close'] > -0.045)).astype(int)
 ____________# 3. Cua so song trung han T+3 den T+10
 ____________fut_max_3_10 = df_m['high'].rolling(8).max().shift(-10)
 ____________fut_min10 = df_m['low'].rolling(10).min().shift(-10)
-____________ret10_net = ((fut_max_3_10 - df_m['close']) / df_m['close']) - 0.006
+____________ret10_net = ((fut_max_3_10 - df_m['close']) / df_m['close']) - cost_dec
 ____________y10 = ((ret10_net >= 0.055) & ((fut_min10 - df_m['close']) / df_m['close'] > -0.06)).astype(int)
 ____________active_setup = (df_m['Vol_Ratio'] >= 95.0) & ((df_m['Dist_MA20_Pct'] >= -3.5) | (df_m['Z_Score'] <= -1.2))
 ____________m2 = df_m[AI_FEATURES].notna().all(axis=1) & fut_close_t2.notna() & active_setup
@@ -1098,17 +1114,21 @@ ________________drift_alert = True
 ________________drift_msg = f"Cảnh báo suy giảm độ chính xác gần đây (Brier Fold cuối {last_b:.4f} tăng mạnh so với {prev_b:.4f})"
 ________bucket_rows = list()
 ________for b_lbl, cond_b in [
-____________("Thấp (< 45%)", df_oos['prob'] < 0.45),
-____________("Trung bình (45% – 58%)", (df_oos['prob'] >= 0.45) & (df_oos['prob'] < 0.58)),
-____________("Cao (>= 58%)", df_oos['prob'] >= 0.58)
+____________("1. Dưới 50% (< 50%)", df_oos['prob'] < 0.50),
+____________("2. Vùng 50% – 60%", (df_oos['prob'] >= 0.50) & (df_oos['prob'] < 0.60)),
+____________("3. Vùng 60% – 70%", (df_oos['prob'] >= 0.60) & (df_oos['prob'] < 0.70)),
+____________("4. Vùng 70% – 80%", (df_oos['prob'] >= 0.70) & (df_oos['prob'] < 0.80)),
+____________("5. Từ 80% trở lên (>= 80%)", df_oos['prob'] >= 0.80)
 ________]:
 ____________sub_b = df_oos[cond_b]
+____________n_sb = len(sub_b)
+____________sample_note = f"{n_sb} (⚠️ Ít mẫu <20)" if (0 < n_sb < 20) else str(n_sb)
 ____________bucket_rows.append({
-________________"Nhóm Xác Suất AI": b_lbl,
-________________"Số tín hiệu OOS": len(sub_b),
-________________"Xác suất AI TB": f"{sub_b['prob'].mean()*100:.1f}%" if len(sub_b) > 0 else "N/A",
-________________"Tỷ lệ thắng thực tế": f"{sub_b['y'].mean()*100:.1f}%" if len(sub_b) > 0 else "N/A",
-________________"Lãi/Lỗ TB sau phí": f"{sub_b['ret_net'].mean():+.2f}%" if len(sub_b) > 0 else "N/A"
+________________"Dải Xác Suất AI": b_lbl,
+________________"Số mẫu OOS": sample_note,
+________________"Xác suất AI TB": f"{sub_b['prob'].mean()*100:.1f}%" if n_sb > 0 else "N/A",
+________________"Tỷ lệ thắng thực tế": f"{sub_b['y'].mean()*100:.1f}%" if n_sb > 0 else "N/A",
+________________"Lãi/Lỗ TB sau phí": f"{sub_b['ret_net'].mean():+.2f}%" if n_sb > 0 else "N/A"
 ____________})
 ________regime_rows = list()
 ________for reg_name in ["BULL", "SIDEWAY", "BEAR"]:
@@ -1146,9 +1166,9 @@ ____m10_bundle = _fit_walk_forward_horizon(df_all_10, purge_days=11)
 ____if m2_bundle is None or m3_bundle is None or m10_bundle is None:
 ________return None
 ____return {"m2": m2_bundle, "m3": m3_bundle, "m10": m10_bundle, "n_samples": len(df_all_3), "n_tickers": len(loaded_syms), "total_universe": len(anchor_tickers), "model_version": model_version, "latest_date": latest_date}
-def predict_global_ai_probs(df_clean: pd.DataFrame, exchange: str = "HOSE") -> dict:
+def predict_global_ai_probs(df_clean: pd.DataFrame, exchange: str = "HOSE", roundtrip_cost_pct: float = 0.60) -> dict:
 ____lat_d = str(df_clean['time'].iloc[-1]) if not df_clean.empty else ""
-____bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=lat_d)
+____bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=lat_d, roundtrip_cost_pct=roundtrip_cost_pct)
 ____if bundle is None:
 ________record_api_status("Global_AI_Model", False, "Không đủ mẫu huấn luyện Global AI")
 ________return {"p2": None, "p3": None, "p10": None, "ok2": False, "ok3": False, "ok10": False, "status2": "DISABLED", "status3": "DISABLED", "status10": "DISABLED", "brier2": None, "brier3": None, "prec3": None, "oos_ret2": 0.0, "oos_ret3": 0.0, "lbl2": "⛔ AI T+2 DISABLED", "lbl3": "⛔ AI DISABLED", "lbl10": "⛔ AI DISABLED", "model_version": MODEL_VERSION}
@@ -1798,17 +1818,18 @@ ________avg_hold_days = round(float(np.mean(hold_days_list)), 1)
 ____else:
 ________win_rate, profit_factor, avg_hold_days = 0.0, 0.0, 0.0
 ____return {"total_trades": len(trades), "win_rate": win_rate, "net_profit": net_profit, "profit_factor": profit_factor, "max_dd": max_dd, "avg_hold_days": avg_hold_days, "sharpe": sharpe_ratio, "sortino": sortino_ratio, "recovery": recovery_factor, "alpha": jensen_alpha, "bars_used": n_bars, "blocked_ceil": blocked_ceil_cnt, "locked_floor": locked_floor_cnt}
-def simulate_future_scenarios(curr_p: float, atr_val: float, sl_p: float, tp_p: float, p3: float = None, p10: float = None, p2: float = None, n_paths: int = 1000, horizon_days: int = 10) -> dict:
-____# Mo phong 1.000 kich ban duong gia tuong lai (Monte Carlo P10/P50/P90 + Du bao phien chieu T+2 sau phi 0.60%)
+def simulate_future_scenarios(curr_p: float, atr_val: float, sl_p: float, tp_p: float, p3: float = None, p10: float = None, p2: float = None, horizon: str = "T3", roundtrip_cost_pct: float = 0.60, n_paths: int = 1000, horizon_days: int = 10) -> dict:
+____# Mo phong 1.000 kich ban duong gia tuong lai (Khoa doc lap 3 chan troi + Chi phi dong bo + Tach bach AI vs MC)
 ____if curr_p <= 0:
-________return {"paths_p10": [], "paths_p50": [], "paths_p75": [], "paths_p90": [], "tp_first_prob": 0.0, "sl_first_prob": 0.0, "expected_ret_10d": 0.0, "prob_up_t2": 0.0, "prob_loss_t2": 0.0, "expected_ret_t2": 0.0, "risk_range_t2": "0% -> 0%", "scen_probs": {"BULLISH": 0.0, "NEUTRAL": 100.0, "BEARISH": 0.0}, "uncertainty": "HIGH"}
+________return {"paths_p10": [], "paths_p50": [], "paths_p75": [], "paths_p90": [], "tp_first_prob": 0.0, "sl_first_prob": 0.0, "expected_ret_10d": 0.0, "mc_prob_up_t2": 0.0, "mc_prob_loss_t2": 0.0, "expected_ret_t2": 0.0, "risk_range_t2": "0% -> 0%", "scen_probs": {"BULLISH": 0.0, "NEUTRAL": 100.0, "BEARISH": 0.0}, "uncertainty": "HIGH"}
 ____daily_vol = max(atr_val / curr_p, 0.012)
 ____ai_edge = 0.0
-____if p2 is not None:
+____h_up = str(horizon).upper()
+____if h_up == "T2" and p2 is not None:
 ________ai_edge = ((p2 - 50.0) / 100.0) * 0.007
-____elif p3 is not None:
+____elif h_up == "T3" and p3 is not None:
 ________ai_edge = ((p3 - 50.0) / 100.0) * 0.006
-____elif p10 is not None:
+____elif h_up == "T10" and p10 is not None:
 ________ai_edge = ((p10 - 50.0) / 100.0) * 0.008
 ____rng = np.random.default_rng(int(curr_p) % 10000 + 42)
 ____shocks = rng.normal(loc=ai_edge - 0.5 * (daily_vol ** 2), scale=daily_vol, size=(n_paths, horizon_days))
@@ -1817,16 +1838,15 @@ ____price_paths = curr_p * cum_rets
 ____paths_p10 = np.percentile(price_paths, 10, axis=0).round(0).tolist()
 ____paths_p50 = np.percentile(price_paths, 50, axis=0).round(0).tolist()
 ____paths_p90 = np.percentile(price_paths, 90, axis=0).round(0).tolist()
-____# Tinh chi so du bao rieng cho phien chieu T+2 (chi so index 1) sau phi/thue/truot gia 0.60%
+____# Tinh chi so du bao rieng cho phien chieu T+2 sau dung muc chi phi roundtrip_cost_pct
 ____t2_prices = price_paths[:, 1] if horizon_days >= 2 else price_paths[:, -1]
-____t2_net_rets = ((t2_prices - curr_p) / curr_p) * 100.0 - 0.60
-____prob_up_t2 = round(float((t2_net_rets > 0.0).mean() * 100.0), 1)
-____prob_loss_t2 = round(float((t2_net_rets <= 0.0).mean() * 100.0), 1)
+____t2_net_rets = ((t2_prices - curr_p) / curr_p) * 100.0 - float(roundtrip_cost_pct)
+____mc_prob_up_t2 = round(float((t2_net_rets > 0.0).mean() * 100.0), 1)
+____mc_prob_loss_t2 = round(float((t2_net_rets <= 0.0).mean() * 100.0), 1)
 ____expected_ret_t2 = round(float(np.median(t2_net_rets)), 2)
 ____t2_p10_ret = round(float(np.percentile(t2_net_rets, 10)), 1)
 ____t2_p90_ret = round(float(np.percentile(t2_net_rets, 90)), 1)
 ____risk_range_t2 = f"{t2_p10_ret:+.1f}% đến {t2_p90_ret:+.1f}%"
-____# Tinh xac suat 3 kich ban BULLISH / NEUTRAL / BEARISH tai T+10
 ____end_rets = ((price_paths[:, -1] - curr_p) / curr_p) * 100.0
 ____p_bull = round(float((end_rets >= 3.0).mean() * 100.0), 1)
 ____p_bear = round(float((end_rets <= -3.0).mean() * 100.0), 1)
@@ -1849,15 +1869,14 @@ ________"paths_p10": paths_p10, "paths_p50": paths_p50, "paths_p75": paths_p90, 
 ________"tp_first_prob": round((tp_first / n_paths) * 100.0, 1),
 ________"sl_first_prob": round((sl_first / n_paths) * 100.0, 1),
 ________"expected_ret_10d": exp_ret,
-________"prob_up_t2": prob_up_t2,
-________"prob_loss_t2": prob_loss_t2,
+________"mc_prob_up_t2": mc_prob_up_t2,
+________"mc_prob_loss_t2": mc_prob_loss_t2,
 ________"expected_ret_t2": expected_ret_t2,
 ________"risk_range_t2": risk_range_t2,
 ________"scen_probs": {"BULLISH": p_bull, "NEUTRAL": p_neut, "BEARISH": p_bear},
 ________"uncertainty": unc_lvl
 ____}
 def evaluate_portfolio_risk(symbol: str, nav_total: float) -> dict:
-____# Portfolio Risk Engine (V10.0.8): Kiem soat tong rui ro mo (Total Open Risk) & tap trung nganh tu So cai Tab 3
 ____sym = symbol.upper().strip()
 ____sec_target = get_stock_sector(sym)
 ____records = st.session_state.get("nhat_ky_lenh", list())
@@ -1894,7 +1913,8 @@ ____if already_held:
 ________flags.append(f"Mã {sym} đã có vị thế đang mở trong Sổ cái Tab 3 — Chỉ gia tăng khi có lãi đệm")
 ____return {"open_risk_pct": open_risk_pct, "sector_pct": sector_pct, "already_held": already_held, "scale_cap": scale_cap, "flags": flags, "open_count": len(open_syms)}
 def run_master_simulation(simulation_input: dict) -> dict:
-____# Cong kiem soat 9 buoc duy nhat cho toan bo he thong (V10.0.3 Standard: Khoa cung DATA_UNAVAILABLE + Co HIGH_VOLATILITY + T+2)
+____# Cong kiem soat 9 buoc duy nhat (V10.0.7: Khoa doc lap T2/T3/T10 + RSS 4 trang thai + Nguong thu nghiem WARNING 52% + Chi phi dong bo)
+____WARNING_TEST_THRESHOLD = 52.0
 ____sym = simulation_input.get("symbol", "")
 ____d_stat = simulation_input.get("data_status", "UNTRUSTED")
 ____d_ts = simulation_input.get("data_timestamp", None)
@@ -1903,9 +1923,9 @@ ____mkt_scale = float(simulation_input.get("market_scale", 0.0))
 ____mkt_high_vol = bool(simulation_input.get("market_high_vol", False))
 ____mac_stat = simulation_input.get("macro_status", "DATA_UNAVAILABLE")
 ____mac_score = int(simulation_input.get("macro_risk_score", -50))
-____news_stat = simulation_input.get("news_status", "NEUTRAL")
-____news_score = int(simulation_input.get("news_risk_score", 0))
-____ai_st2 = simulation_input.get("ai_status_t2", simulation_input.get("ai_status_t3", "DISABLED"))
+____news_stat = simulation_input.get("news_status", "NEWS_UNAVAILABLE")
+____news_score = simulation_input.get("news_risk_score")
+____ai_st2 = simulation_input.get("ai_status_t2", "DISABLED")
 ____ai_st3 = simulation_input.get("ai_status_t3", "DISABLED")
 ____ai_st10 = simulation_input.get("ai_status_t10", "DISABLED")
 ____pred = simulation_input.get("prediction", {})
@@ -1913,6 +1933,7 @@ ____risk_m = simulation_input.get("risk_metrics", {})
 ____m_ver = simulation_input.get("model_version", MODEL_VERSION)
 ____horizon = simulation_input.get("horizon", "T3")
 ____is_reb = bool(simulation_input.get("is_t3_rebound", False))
+____cost_pct = float(simulation_input.get("roundtrip_cost_pct", ROUNDTRIP_COST_PCT))
 ____rejections, risk_flags = [], []
 ____# Buoc 1 & 2: Kiem tra chat luong & tuoi du lieu
 ____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"]:
@@ -1933,43 +1954,49 @@ ____elif (mac_stat == "HIGH_RISK" or mac_score <= -40) and mkt_stat != "BULL":
 ________rejections.append(f"Rủi ro vĩ mô 3 tầng cao ({mac_stat} | Macro Score: {mac_score:+d}/100)")
 ____elif mac_stat == "CAUTION" or mac_score < 0 or mac_stat == "HIGH_RISK":
 ________risk_flags.append(f"Vĩ mô thận trọng (Macro Score: {mac_score:+d}/100 — Giới hạn tối đa 50% NAV)")
-____# Buoc 5: Kiem tra News Risk
-____if news_stat == "BAD" or news_score <= -50:
-________rejections.append(f"Rủi ro tin tức doanh nghiệp tiêu cực (News Score: {news_score:+d}/100)")
-____elif news_score < 0:
+____# Buoc 5: Kiem tra News Risk (4 trang thai chuan: NEWS_GOOD / NEWS_CLEAR / NEWS_BAD / NEWS_UNAVAILABLE)
+____if news_stat in ["NEWS_BAD", "BAD"] or (news_score is not None and news_score <= -50):
+________rejections.append(f"Rủi ro tin tức doanh nghiệp tiêu cực ({news_stat} | Score: {news_score})")
+____elif news_stat == "NEWS_UNAVAILABLE":
+________risk_flags.append("Không truy cập được nguồn tin doanh nghiệp (NEWS_UNAVAILABLE — Hạ tối đa 50% NAV)")
+____elif news_score is not None and news_score < 0:
 ________risk_flags.append(f"Tin tức doanh nghiệp cần lưu ý (News Score: {news_score:+d}/100)")
-____# Buoc 6: Kiem tra trang thai mo hinh AI
+____# Buoc 6 & 7: Khoa doc lap 3 chan troi AI (Tuyet doi khong fallback cheo) & Kiem tra R:R
 ____target_ai_st = ai_st2 if horizon == "T2" else (ai_st3 if horizon == "T3" else ai_st10)
-____if target_ai_st in ["DISABLED", "ERROR"]:
-________rejections.append(f"Mô hình AI khung {horizon} không khả dụng ({target_ai_st})")
-____elif target_ai_st == "WARNING":
-________risk_flags.append(f"Mô hình AI khung {horizon} đang ở trạng thái WARNING (Giảm tỷ trọng)")
-____# Buoc 7: Kiem tra chat luong du bao & R:R
 ____p2_val = pred.get("p2")
 ____p3_val = pred.get("p3")
 ____p10_val = pred.get("p10")
 ____rr_val = float(risk_m.get("rr_ratio", 0.0))
+____if target_ai_st not in ["ACTIVE", "WARNING"]:
+________rejections.append(f"Mô hình AI khung {horizon} không khả dụng ({target_ai_st})")
+____elif target_ai_st == "WARNING":
+________risk_flags.append(f"AI {horizon} ở trạng thái WARNING (Áp dụng ngưỡng thử nghiệm >= {WARNING_TEST_THRESHOLD:.0f}% & giới hạn 50% NAV)")
 ____if horizon == "T2":
-________p2_eff = p2_val if p2_val is not None else p3_val
-________if p2_eff is None or p2_eff < 50.0:
-____________rejections.append(f"Xác suất AI T+2 chưa đạt ngưỡng ({p2_eff if p2_eff is not None else 'N/A'}% < 50%)")
-____elif horizon == "T3" and (p3_val is None or p3_val < 50.0):
-________rejections.append(f"Xác suất AI T+3 chưa đạt ngưỡng thực chiến ({p3_val if p3_val is not None else 'N/A'}% < 50%)")
-____elif horizon == "T10" and (p10_val is None or p10_val < 40.0):
-________rejections.append(f"Xác suất AI T+10 chưa đạt ngưỡng sóng ({p10_val if p10_val is not None else 'N/A'}% < 40%)")
+________min_p2 = WARNING_TEST_THRESHOLD if target_ai_st == "WARNING" else 50.0
+________if p2_val is None or p2_val < min_p2:
+____________rejections.append(f"Xác suất AI T+2 độc lập không đạt ({p2_val if p2_val is not None else 'N/A'}% < {min_p2:.0f}%)")
+____elif horizon == "T3":
+________min_p3 = WARNING_TEST_THRESHOLD if target_ai_st == "WARNING" else 50.0
+________if p3_val is None or p3_val < min_p3:
+____________rejections.append(f"Xác suất AI T+3 độc lập không đạt ({p3_val if p3_val is not None else 'N/A'}% < {min_p3:.0f}%)")
+____elif horizon == "T10":
+________min_p10 = 42.0 if target_ai_st == "WARNING" else 40.0
+________if p10_val is None or p10_val < min_p10:
+____________rejections.append(f"Xác suất AI T+10 độc lập không đạt ({p10_val if p10_val is not None else 'N/A'}% < {min_p10:.0f}%)")
 ____if rr_val < 1.3:
 ________rejections.append(f"Tỷ lệ Lợi nhuận/Rủi ro thấp (R:R {rr_val}:1 < 1.3:1)")
-____# Buoc 8: Tong hop kich ban tuong lai & du bao T+2
+____# Buoc 8: Tong hop kich ban tuong lai & du bao T+2 (Truyen dung horizon & roundtrip_cost_pct)
 ____sim_mc = simulate_future_scenarios(
 ________curr_p=float(risk_m.get("curr_p", 0.0)),
 ________atr_val=float(risk_m.get("atr_val", 0.0)),
 ________sl_p=float(risk_m.get("sl_p", 0.0)),
 ________tp_p=float(risk_m.get("tp_p", 0.0)),
-________p3=p3_val, p10=p10_val, p2=p2_val
+________p3=p3_val, p10=p10_val, p2=p2_val,
+________horizon=horizon, roundtrip_cost_pct=cost_pct
 ____)
 ____if sim_mc["uncertainty"] == "HIGH":
 ________risk_flags.append("Độ biến động tương lai cao (Uncertainty: HIGH)")
-____# Buoc 9: Quyet dinh cuoi cung & ty trong von (Chuan 4 trang thai V10.0.3 + Decision Trace)
+____# Buoc 9: Quyet dinh cuoi cung & ty trong von (Chuan 4 trang thai V10.0.7 + Decision Trace)
 ____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"] or mkt_stat == "DATA_UNAVAILABLE" or mac_stat == "DATA_UNAVAILABLE":
 ________status = "DATA_UNAVAILABLE"
 ________scale = 0.0
@@ -1982,7 +2009,7 @@ ________scenario = "BEARISH" if mkt_stat in ["BEAR", "CRASH"] else "NEUTRAL"
 ________decision_reason = "REJECTED: " + " | ".join(rejections)
 ____else:
 ________scale = 0.25 if (mkt_scale <= 0.0 and is_reb) else mkt_scale
-________if mac_stat in ["CAUTION", "HIGH_RISK"] or mkt_high_vol:
+________if mac_stat in ["CAUTION", "HIGH_RISK"] or mkt_high_vol or news_stat == "NEWS_UNAVAILABLE":
 ____________scale = min(scale, 0.5)
 ________if target_ai_st == "WARNING" or d_stat in ["DATA_WARNING", "DEGRADED"]:
 ____________scale = min(scale, 0.5)
@@ -2004,7 +2031,7 @@ ________"status": status,
 ________"scale": scale,
 ________"scenario": scenario,
 ________"horizon": horizon,
-________"probabilities": {"p2": p2_val, "p3": p3_val, "p10": p10_val, "tp_first": sim_mc["tp_first_prob"], "sl_first": sim_mc["sl_first_prob"], "prob_up_t2": sim_mc["prob_up_t2"], "prob_loss_t2": sim_mc["prob_loss_t2"]},
+________"probabilities": {"p2": p2_val, "p3": p3_val, "p10": p10_val, "tp_first": sim_mc["tp_first_prob"], "sl_first": sim_mc["sl_first_prob"], "mc_prob_up_t2": sim_mc["mc_prob_up_t2"], "mc_prob_loss_t2": sim_mc["mc_prob_loss_t2"]},
 ________"expected_return": sim_mc["expected_ret_10d"],
 ________"expected_ret_t2": sim_mc["expected_ret_t2"],
 ________"risk_range_t2": sim_mc["risk_range_t2"],
@@ -2014,17 +2041,18 @@ ________"mc_paths": sim_mc,
 ________"risk_flags": risk_flags,
 ________"rejection_reasons": rejections,
 ________"decision_reason": decision_reason,
-________"gate_version": "GATE_V10.0.3",
+________"roundtrip_cost_pct": cost_pct,
+________"gate_version": "GATE_V10.0.7",
 ________"model_version": m_ver,
 ________"data_timestamp": d_ts
 ____}
-def find_historical_analogs(df_clean: pd.DataFrame, exchange: str = "HOSE", top_k: int = 8) -> dict:
+def find_historical_analogs(df_clean: pd.DataFrame, exchange: str = "HOSE", top_k: int = 8, roundtrip_cost_pct: float = 0.60) -> dict:
 ____# Tim cac phien trong qua khu (2 nam) tren chinh ma nay co trang thai ky thuat tuong tu phien hien tai
 ____if len(df_clean) < 60:
 ________return {"rows": [], "win_3d": 0.0, "avg_3d": 0.0, "win_10d": 0.0, "avg_10d": 0.0, "count": 0}
 ____df_m = _prepare_ai_feature_df(df_clean, exchange=exchange).copy()
-____df_m['Ret_3D_Net'] = ((df_m['close'].shift(-3) - df_m['close']) / df_m['close']) * 100.0 - 0.60
-____df_m['Ret_10D_Net'] = ((df_m['close'].shift(-10) - df_m['close']) / df_m['close']) * 100.0 - 0.60
+____df_m['Ret_3D_Net'] = ((df_m['close'].shift(-3) - df_m['close']) / df_m['close']) * 100.0 - float(roundtrip_cost_pct)
+____df_m['Ret_10D_Net'] = ((df_m['close'].shift(-10) - df_m['close']) / df_m['close']) * 100.0 - float(roundtrip_cost_pct)
 ____hist = df_m.iloc[:-11].dropna(subset=['Dist_MA20_Pct', 'RSI', 'Vol_Ratio', 'ST_Dir', 'Ret_3D_Net', 'Ret_10D_Net']).copy()
 ____if hist.empty:
 ________return {"rows": [], "win_3d": 0.0, "avg_3d": 0.0, "win_10d": 0.0, "avg_10d": 0.0, "count": 0}
@@ -2079,7 +2107,7 @@ ____capm = calculate_capm_metrics(df_clean, exchange=exchange)
 ____beta_val = capm["beta"]
 ____vn_regime = get_vnindex_regime(exchange)
 ____current_price = float(df_clean['close'].iloc[-1])
-____ai_res = predict_global_ai_probs(df_clean, exchange=exchange)
+____ai_res = predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_pct=ROUNDTRIP_COST_PCT)
 ____ai_prob_t3 = ai_res["p3"] if ai_res["p3"] is not None else 0.0
 ____ai_prob_t10 = ai_res["p10"] if ai_res["p10"] is not None else 0.0
 ____ai_is_reliable, ai_lbl = ai_res["ok3"], f"{ai_res['lbl3']} | {ai_res['lbl10']}"
@@ -2137,15 +2165,15 @@ ____with st.expander(f"🔮 MÔ PHỎNG 1.000 KỊCH BẢN GIÁ TƯƠNG LAI (10 
 ________sc1, sc2, sc3, sc4 = st.columns(4)
 ________sc1.metric("Xác suất Chạm Chốt Lời trước", f"{mc_p['tp_first_prob']}%", f"Mục tiêu: {gia_chot_loi:,.0f} đ", delta_color="off")
 ________sc2.metric("Xác suất Chạm Cắt Lỗ trước", f"{mc_p['sl_first_prob']}%", f"Cắt lỗ: {gia_cat_lo:,.0f} đ", delta_color="off")
-________sc3.metric("Kịch bản Trung vị (T+10)", f"{mc_p['paths_p50'][-1]:,.0f} đ", f"Lạc quan (75%): {mc_p['paths_p75'][-1]:,.0f} đ", delta_color="off")
-________sc4.metric("Kịch bản Rủi ro (10%)", f"{mc_p['paths_p10'][-1]:,.0f} đ", f"Phiên DL: {sim_res['data_timestamp']} | {sim_res['model_version']}", delta_color="off")
+________sc3.metric("Kịch bản Trung vị (T+10)", f"{mc_p['paths_p50'][-1]:,.0f} đ", f"Lạc quan (P90): {mc_p['paths_p90'][-1]:,.0f} đ", delta_color="off")
+________sc4.metric("Kịch bản Rủi ro (P10)", f"{mc_p['paths_p10'][-1]:,.0f} đ", f"Phiên DL: {sim_res['data_timestamp']} | {sim_res['model_version']}", delta_color="off")
 ________if mc_p["paths_p50"]:
 ____________x_days = [f"T+{i}" for i in range(0, len(mc_p["paths_p50"]) + 1)]
-____________y_p75 = [current_price] + mc_p["paths_p75"]
+____________y_p90 = [current_price] + mc_p["paths_p90"]
 ____________y_p50 = [current_price] + mc_p["paths_p50"]
 ____________y_p10 = [current_price] + mc_p["paths_p10"]
 ____________fig_mc = go.Figure()
-____________fig_mc.add_trace(go.Scatter(x=x_days, y=y_p75, line=dict(color='rgba(0, 160, 80, 0.7)', width=1.5, dash='dot'), name='Vùng Lạc quan (75%)'))
+____________fig_mc.add_trace(go.Scatter(x=x_days, y=y_p90, line=dict(color='rgba(0, 160, 80, 0.7)', width=1.5, dash='dot'), name='Vùng Lạc quan (P90)'))
 ____________fig_mc.add_trace(go.Scatter(x=x_days, y=y_p10, line=dict(color='rgba(220, 50, 50, 0.7)', width=1.5, dash='dot'), fill='tonexty', fillcolor='rgba(100, 180, 255, 0.14)', name='Vùng Rủi ro (10%)'))
 ____________fig_mc.add_trace(go.Scatter(x=x_days, y=y_p50, line=dict(color='#1f77b4', width=2.5), name='Kịch bản Trung vị (50%)'))
 ____________fig_mc.add_hline(y=gia_chot_loi, line_dash="dash", line_color="green", annotation_text=f"Chốt lời {gia_chot_loi:,.0f}đ")
@@ -2156,7 +2184,7 @@ ________if sim_res["rejection_reasons"]:
 ____________st.warning("🚫 **Lý do Master Simulation Engine từ chối mở lệnh:** " + " • ".join(sim_res["rejection_reasons"]))
 ________if sim_res["risk_flags"]:
 ____________st.info("⚠️ **Lưu ý quản trị rủi ro (Risk Flags):** " + " • ".join(sim_res["risk_flags"]))
-____analog_res = find_historical_analogs(df_clean, exchange=exchange, top_k=8)
+____analog_res = find_historical_analogs(df_clean, exchange=exchange, top_k=8, roundtrip_cost_pct=ROUNDTRIP_COST_PCT)
 ____if analog_res["count"] > 0:
 ________with st.expander(f"🕰️ LỊCH SỬ {analog_res['count']} LẦN XUẤT HIỆN TÍN HIỆU TƯƠNG TỰ TRÊN MÃ {symbol} — T+3 Thắng: {analog_res['win_3d']}% (TB {analog_res['avg_3d']:+.2f}%) | T+10 Thắng: {analog_res['win_10d']}% (TB {analog_res['avg_10d']:+.2f}%)", expanded=True):
 ____________st.dataframe(pd.DataFrame(analog_res["rows"]), use_container_width=True, hide_index=True)
@@ -2201,9 +2229,9 @@ ____fig.add_trace(go.Scatter(x=df_plot['time'], y=df_plot['RSI'], line=dict(colo
 ____fig.update_xaxes(type='category', tickangle=-45, nticks=30)
 ____fig.update_layout(xaxis_rangeslider_visible=False, height=600, hovermode='x unified')
 ____st.plotly_chart(fig, use_container_width=True)
-def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE") -> dict:
-____return predict_global_ai_probs(df_clean, exchange=exchange)
-def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL"):
+def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE", roundtrip_cost_pct: float = 0.60) -> dict:
+____return predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_pct=roundtrip_cost_pct)
+def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL", roundtrip_cost_pct: float = 0.60):
 ____try:
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
@@ -2217,7 +2245,7 @@ ________capm = calculate_capm_metrics(df_ma, exchange=exchange, symbol=ma)
 ________last, prev = df_ma.iloc[-1], df_ma.iloc[-2]
 ________curr_p, prev_p = float(last['close']), float(prev['close'])
 ________bt = run_strategy_backtest(df_ma, beta_val=capm["beta"], exchange=exchange, lookback_bars=500)
-________ai_res = quick_ai_next_session(df_ma, exchange=exchange)
+________ai_res = quick_ai_next_session(df_ma, exchange=exchange, roundtrip_cost_pct=roundtrip_cost_pct)
 ________ai_prob_t2 = ai_res["p2"] if ai_res["p2"] is not None else 0.0
 ________ai_prob_t3 = ai_res["p3"] if ai_res["p3"] is not None else 0.0
 ________ai_prob_t10 = ai_res["p10"] if ai_res["p10"] is not None else 0.0
@@ -2251,10 +2279,31 @@ ____________streak_range = "-"
 ____________streak_lbl = "0P"
 ________p_2d_ago = float(df_ma['close'].iloc[-3]) if len(df_ma) >= 3 else prev_p
 ________ret_2d = round(((curr_p - p_2d_ago) / max(p_2d_ago, 1.0)) * 100.0, 2)
+________# Tinh Mom_Quality (0-100d chuan hoa tung bien, kep bien 0-100, gan co MISSING_MOM_INPUT neu thieu)
+________cpos_raw = last.get('Close_Pos')
+________cmf_raw = last.get('CMF_20')
+________volr_raw = last.get('Vol_Ratio')
+________rs5_raw = ((curr_p / max(float(df_ma['close'].iloc[-6]), 1.0) - 1.0) * 100.0) if len(df_ma) >= 6 else None
+________lim_p = 0.07 if exchange == "HOSE" else (0.10 if exchange == "HNX" else 0.15)
+________ceil_p_m = round_vn_tick(prev_p * (1.0 + lim_p), exchange)
+________ceil_buf_pct = ((ceil_p_m - curr_p) / max(prev_p, 1.0)) * 100.0 if prev_p > 0 else None
+________mom_missing = any(v is None or pd.isna(v) for v in (cpos_raw, cmf_raw, volr_raw, rs5_raw, ceil_buf_pct))
+________if mom_missing:
+____________mom_quality = 0.0
+____________mom_flag = "MISSING_MOM_INPUT"
+________else:
+____________s_cpos = float(np.clip(float(cpos_raw) * 100.0, 0.0, 100.0))
+____________s_cmf = float(np.clip(((float(cmf_raw) + 0.25) / 0.50) * 100.0, 0.0, 100.0))
+____________s_rs5 = float(np.clip(((float(rs5_raw) + 5.0) / 13.0) * 100.0, 0.0, 100.0))
+____________s_vol = float(np.clip(((float(volr_raw) - 60.0) / 140.0) * 100.0, 0.0, 100.0))
+____________s_ceil = float(np.clip(30.0 + (float(ceil_buf_pct) / 5.0) * 70.0, 30.0, 100.0))
+____________mom_quality = round(0.25 * s_cpos + 0.25 * s_cmf + 0.25 * s_rs5 + 0.15 * s_vol + 0.10 * s_ceil, 1)
+____________mom_flag = "OK"
 ________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "➖ Chưa"))
 ________return {
 ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
+____________"Mom_Quality": mom_quality, "Mom_Flag": mom_flag,
 ____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
 ____________"Data_Status": chk_m["status"], "Data_Score": chk_m.get("data_score", 0), "Data_Timestamp": str(df_ma['time'].iloc[-1]),
 ____________"AI_Status_T2": ai_res.get("status2", "DISABLED"), "AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
@@ -2389,7 +2438,7 @@ if st.session_state.get("api_health"):
 ____with st.expander(f"🩺 GIÁM SÁT SỨC KHỎE DỮ LIỆU & API ({len(st.session_state.api_health)} nguồn | {len(st.session_state.sys_warnings)} cảnh báo)", expanded=(len(st.session_state.sys_warnings) > 0)):
 ________ah_rows = [{"Nguồn API": k, "Thành công": v["ok"], "Lỗi": v["fail"], "Trạng thái cuối": v["last_status"], "Cập nhật": v["last_time"], "Chi tiết lỗi": v["last_err"]} for k, v in st.session_state.api_health.items()]
 ________st.dataframe(pd.DataFrame(ah_rows), use_container_width=True, hide_index=True)
-ai_val_bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=str(vn_compass.get("last_time", "")))
+ai_val_bundle = train_global_cross_sectional_ai(model_version=MODEL_VERSION, latest_date=str(vn_compass.get("last_time", "")), roundtrip_cost_pct=ROUNDTRIP_COST_PCT)
 if ai_val_bundle:
 ____m2_v, m3_v, m10_v = ai_val_bundle["m2"], ai_val_bundle["m3"], ai_val_bundle["m10"]
 ____n_tk_ok = ai_val_bundle.get("n_tickers", 0)

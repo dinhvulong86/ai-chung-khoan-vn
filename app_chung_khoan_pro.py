@@ -2,7 +2,7 @@ raw_code = r"""
 import streamlit as st
 import pandas as pd
 import numpy as np
-import requests   
+import requests    
 import yfinance as yf
 from datetime import datetime, timedelta, timezone
 from sklearn.preprocessing import StandardScaler
@@ -189,35 +189,75 @@ ____st.session_state.event_ledger = ev_rows
 ____st.session_state.ledger_status = ev_stat
 ____st.session_state.ledger_msg = ev_msg
 def evaluate_pending_ledger_outcomes(events: list) -> tuple:
-____# Bo tu dong doi chieu ket qua thuc te (Idempotent: chi cham 1 lan, dung chi phi dong bang, xu ly ngay nghi & ngung giao dich)
+____# Bo tu dong doi chieu ket qua thuc te (Chong cham 2 lan theo cap Prediction_ID+Horizon, xac thuc ngay, khong fallback chi phi, tach SUSPENDED vs NO_VALID_PRICE)
 ____if not events:
 ________return events, 0
 ____updated_cnt = 0
-____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "SUSPENDED", "LEGACY_INCOMPLETE"}
+____final_states = {"WIN", "LOSS", "NO_VALID_PRICE", "SUSPENDED", "LEGACY_INCOMPLETE", "INVALID_COST_DATA"}
+____evaluated_pairs = set()
 ____for ev in events:
 ________ev_type = str(ev.get("Loại sự kiện", ""))
 ________if not ev_type.startswith("SIGNAL_"):
 ____________continue
+________pid_raw = str(ev.get("Prediction_ID", ev.get("key", ""))).strip()
+________horizon = str(ev.get("Khung", "")).upper().strip()
+________pair_key = (pid_raw, horizon) if pid_raw else None
 ________curr_out = str(ev.get("Outcome", "PENDING")).strip().upper()
 ________if curr_out in final_states:
+____________if pair_key:
+________________evaluated_pairs.add(pair_key)
+____________continue
+________if pair_key and pair_key in evaluated_pairs:
 ____________continue
 ________sym = str(ev.get("Mã CP", "")).upper().strip()
-________horizon = str(ev.get("Khung", "T2")).upper().strip()
-________entry_p = float(ev.get("Giá", 0) or 0)
-________raw_data_ts = ev.get("Data_Timestamp")
-________data_ts = str(raw_data_ts).strip()[:10] if (raw_data_ts is not None and pd.notna(raw_data_ts) and str(raw_data_ts).strip().lower() not in ("", "nan", "none")) else ""
-________if len(data_ts) != 10:
+________try:
+____________entry_p = float(ev.get("Giá", 0) or 0)
+________except Exception:
+____________entry_p = 0.0
+________if not sym or entry_p <= 0 or horizon not in ("T2", "T3", "T10"):
 ____________ev["Outcome"] = "LEGACY_INCOMPLETE"
 ____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
 ____________continue
-________base_date = data_ts
-________if not sym or entry_p <= 0:
+________# 1. Xac thuc Data_Timestamp hop le va khong nam sau ngay du bao
+________raw_data_ts = ev.get("Data_Timestamp")
+________data_ts = str(raw_data_ts).strip()[:10] if (raw_data_ts is not None and pd.notna(raw_data_ts) and str(raw_data_ts).strip().lower() not in ("", "nan", "none")) else ""
+________raw_pred_ts = ev.get("Prediction_Timestamp", ev.get("Thời gian", ""))
+________pred_ts = str(raw_pred_ts).strip()[:10] if (raw_pred_ts is not None and pd.notna(raw_pred_ts) and str(raw_pred_ts).strip().lower() not in ("", "nan", "none")) else ""
+________try:
+____________if len(data_ts) != 10:
+________________raise ValueError("Missing Data_Timestamp")
+____________dt_data = datetime.strptime(data_ts, "%Y-%m-%d").date()
+____________if len(pred_ts) == 10:
+________________dt_pred = datetime.strptime(pred_ts, "%Y-%m-%d").date()
+________________if dt_data > dt_pred:
+____________________raise ValueError("Data_Timestamp > Prediction_Timestamp")
+________except Exception:
+____________ev["Outcome"] = "LEGACY_INCOMPLETE"
+____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
 ____________continue
-________raw_cost = ev.get("roundtrip_cost_pct", ev.get("Cost_Pct", 0.60))
+________# 2. Xac thuc roundtrip_cost_pct (%) bat bien — tuyet doi khong fallback 0.60%
+________raw_cost = ev.get("roundtrip_cost_pct")
+________if raw_cost is None or (isinstance(raw_cost, float) and np.isnan(raw_cost)) or str(raw_cost).strip().lower() in ("", "nan", "none"):
+____________raw_cost = ev.get("Cost_Pct")
+________if raw_cost is None or (isinstance(raw_cost, float) and np.isnan(raw_cost)) or str(raw_cost).strip().lower() in ("", "nan", "none"):
+____________ev["Outcome"] = "LEGACY_INCOMPLETE"
+____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
+____________continue
 ________try:
 ____________frozen_cost_pct = float(str(raw_cost).replace("%", "").strip())
 ________except Exception:
-____________frozen_cost_pct = 0.60
+____________ev["Outcome"] = "INVALID_COST_DATA"
+____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
+____________continue
+________if not (0.0 < frozen_cost_pct <= 5.0):
+____________ev["Outcome"] = "INVALID_COST_DATA"
+____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
+____________continue
 ________cost_dec = frozen_cost_pct / 100.0
 ________req_bars = 2 if horizon == "T2" else (5 if horizon == "T3" else 10)
 ________try:
@@ -227,17 +267,26 @@ ________________if curr_out != "EVALUATION_PENDING":
 ____________________ev["Outcome"] = "EVALUATION_PENDING"
 ____________________updated_cnt += 1
 ________________continue
-____________df_after = df_h[df_h["time"] > base_date].reset_index(drop=True)
+____________df_after = df_h[df_h["time"] > data_ts].reset_index(drop=True)
 ____________if len(df_after) < req_bars:
 ________________continue
 ____________sub_w = df_after.iloc[:req_bars]
 ____________ev_date = str(sub_w["time"].iloc[-1])
 ____________ev["Evaluation_Date"] = ev_date
-____________if (sub_w["volume"] <= 0).any() or (sub_w["close"] <= 0).any():
+____________# 3. Phan biet SUSPENDED (volume == 0) voi NO_VALID_PRICE (loi cau truc gia OHLC)
+____________if (sub_w["volume"] <= 0).any():
+________________ev["Realized_Return"] = "N/A"
+________________ev["Outcome"] = "SUSPENDED"
+________________updated_cnt += 1
+________________if pair_key: evaluated_pairs.add(pair_key)
+________________continue
+____________if (sub_w["open"] <= 0).any() or (sub_w["close"] <= 0).any() or (sub_w["high"] < sub_w["low"]).any():
 ________________ev["Realized_Return"] = "N/A"
 ________________ev["Outcome"] = "NO_VALID_PRICE"
 ________________updated_cnt += 1
+________________if pair_key: evaluated_pairs.add(pair_key)
 ________________continue
+____________# 4. Tinh ket qua khop 100% quy uoc phien cua nhan huan luyen (T+2, T+3, T+10)
 ____________if horizon == "T2":
 ________________c_t2 = float(sub_w["close"].iloc[1])
 ________________m_t2 = (float(sub_w["open"].iloc[1]) + c_t2) * 0.5
@@ -258,6 +307,7 @@ ________________is_win = (ret_net >= 0.055) and (((min_low - entry_p) / entry_p)
 ____________ev["Realized_Return"] = round(ret_net * 100.0, 2)
 ____________ev["Outcome"] = "WIN" if is_win else "LOSS"
 ____________updated_cnt += 1
+____________if pair_key: evaluated_pairs.add(pair_key)
 ________except Exception:
 ____________if curr_out != "EVALUATION_PENDING":
 ________________ev["Outcome"] = "EVALUATION_PENDING"
@@ -1145,7 +1195,15 @@ ____________q85_fold = float(np.quantile(oos_p, 0.85))
 ____________eval_df['prob'] = oos_p
 ____________eval_df['prob_lr'] = lr_only_te[cal_mid:]
 ____________eval_df['is_top15'] = (oos_p >= q85_fold).astype(int)
-____________oos_records.append(eval_df[['prob', 'prob_lr', 'is_top15', 'base_trend', 'y', 'ret_net', 'regime', 'sector']])
+____________# Tinh Top 15% doc lap ben trong tung nhom (Fold x Regime), chi xep hang khi Regime trong Fold co >= 5 mau
+____________top15_reg_flags = np.zeros(len(eval_df), dtype=int)
+____________for reg_k in eval_df['regime'].unique():
+________________reg_mask = (eval_df['regime'].values == reg_k)
+________________if int(reg_mask.sum()) >= 5:
+____________________q85_reg_fold = float(np.quantile(oos_p[reg_mask], 0.85))
+____________________top15_reg_flags[reg_mask] = (oos_p[reg_mask] >= q85_reg_fold).astype(int)
+____________eval_df['is_top15_reg'] = top15_reg_flags
+____________oos_records.append(eval_df[['prob', 'prob_lr', 'is_top15', 'is_top15_reg', 'base_trend', 'y', 'ret_net', 'regime', 'sector']])
 ____________b_fold = float(brier_score_loss(eval_df['y'].values, oos_p))
 ____________fold_briers.append(b_fold)
 ____________wf_folds.append({"Cửa sổ WF": f"Fold {f_idx} ({te_start_date} -> {te_end_date})", "Số mẫu OOS": len(eval_df), "Brier Score": round(b_fold, 4), "Tỷ lệ thắng thực": f"{eval_df['y'].mean()*100:.1f}%"})
@@ -1214,19 +1272,32 @@ ________________drift_msg = f"Cảnh báo suy giảm độ chính xác gần đ�
 ________regime_rows = list()
 ________for reg_name in ["BULL", "SIDEWAY", "BEAR"]:
 ____________sub_reg_all = df_oos[df_oos['regime'] == reg_name]
-____________base_r = float(sub_reg_all['y'].mean()) if len(sub_reg_all) > 0 else 0.0
-____________b_reg = round(float(brier_score_loss(sub_reg_all['y'].values, sub_reg_all['prob'].values)), 4) if len(sub_reg_all) >= 10 else "Ít mẫu"
-____________sub_r_top15 = sub_reg_all[sub_reg_all['is_top15'] == 1]
-____________wr_r15 = float(sub_r_top15['y'].mean()) if len(sub_r_top15) > 0 else 0.0
-____________lift_r15 = round(wr_r15 / max(base_r, 1e-6), 2) if len(sub_r_top15) > 0 else 0.0
+____________n_reg_tot = len(sub_reg_all)
+____________base_r = float(sub_reg_all['y'].mean()) if n_reg_tot > 0 else 0.0
+____________b_reg = round(float(brier_score_loss(sub_reg_all['y'].values, sub_reg_all['prob'].values)), 4) if n_reg_tot >= 10 else "Ít mẫu"
+____________sub_r_top15 = sub_reg_all[sub_reg_all['is_top15_reg'] == 1]
+____________n_r15 = len(sub_r_top15)
+____________if n_r15 < 5:
+________________top15_cnt_lbl = f"{n_r15} (INSUFFICIENT_SAMPLE)"
+________________wr_r15_lbl = "N/A"
+________________lift_r15_lbl = "N/A"
+________________ret_r15_lbl = "N/A"
+____________else:
+________________wr_r15 = float(sub_r_top15['y'].mean())
+________________lift_r15 = round(wr_r15 / max(base_r, 1e-6), 2)
+________________top15_cnt_lbl = f"{n_r15} (⚠️ <20 mẫu)" if n_r15 < 20 else str(n_r15)
+________________wr_r15_lbl = f"{wr_r15*100:.1f}%"
+________________lift_r15_lbl = f"{lift_r15:.2f}x"
+________________ret_r15_lbl = f"{sub_r_top15['ret_net'].mean():+.2f}%"
 ____________regime_rows.append({
 ________________"Trạng thái Thị trường": reg_name,
+________________"Tổng mẫu Regime": n_reg_tot,
 ________________"Brier (OOS)": b_reg,
-________________"Base Rate": f"{base_r*100:.1f}%" if len(sub_reg_all) > 0 else "N/A",
-________________"Mẫu Top 15%": len(sub_r_top15),
-________________"Thắng Top 15%": f"{wr_r15*100:.1f}%" if len(sub_r_top15) > 0 else "N/A",
-________________"Lift": f"{lift_r15:.2f}x" if len(sub_r_top15) > 0 else "N/A",
-________________"Lãi TB Top 15%": f"{sub_r_top15['ret_net'].mean():+.2f}%" if len(sub_r_top15) > 0 else "N/A"
+________________"Base Rate": f"{base_r*100:.1f}%" if n_reg_tot > 0 else "N/A",
+________________"Mẫu Top 15% (Fold×Regime)": top15_cnt_lbl,
+________________"Thắng Top 15%": wr_r15_lbl,
+________________"Lift": lift_r15_lbl,
+________________"Lãi TB Top 15%": ret_r15_lbl
 ____________})
 ________sector_rows = list()
 ________for sec_n, grp_s in df_oos.groupby('sector'):

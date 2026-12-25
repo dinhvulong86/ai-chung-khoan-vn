@@ -3062,6 +3062,8 @@ ____________sl_10, tp_10 = float(r["SL_Swing"]), float(r["TP_Swing"])
 ____________rr_10 = round(max(tp_10 - pc_c, 0.0) / max(pc_c - sl_10, 10.0), 2)
 ____________sim_10 = run_master_simulation({
 ________________"symbol": sym_c,
+________________"sm_tradable": sm_ok_c,
+________________"sm_trading_status": sm_st_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],
@@ -3082,6 +3084,8 @@ ________________"model_version": MODEL_VERSION
 ____________})
 ____________sim_2 = run_master_simulation({
 ________________"symbol": sym_c,
+________________"sm_tradable": sm_ok_c,
+________________"sm_trading_status": sm_st_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],

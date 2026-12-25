@@ -372,19 +372,19 @@ ____try:
 ________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
 ________meta_res = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
 ________is_fresh = False
-        if isinstance(meta_res, list) and len(meta_res) > 0:
-            commit_date_str = meta_res[0]["commit"]["committer"]["date"]
-            commit_dt = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            age_sec = (datetime.now(timezone.utc) - commit_dt).total_seconds()
-            vn_commit_str = (commit_dt + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
-            if age_sec <= 16 * 3600:
-                is_fresh = True
-                st.session_state["ssi_meta"] = {"source": "SSI-Live (GitHub)", "last_updated": vn_commit_str, "freshness": f"FRESH ({int(age_sec//60)} phút trước)" if age_sec < 3600 else f"VALID ({age_sec/3600:.1f} giờ trước)", "is_fresh": True}
-            else:
-                st.session_state["ssi_meta"] = {"source": "SSI-Live (Expired)", "last_updated": vn_commit_str, "freshness": f"EXPIRED ({age_sec/3600:.1f} giờ trước > 16h)", "is_fresh": False}
-        if is_fresh:
-            url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
-            df_gh = pd.read_csv(url_gh)
+________if isinstance(meta_res, list) and len(meta_res) > 0:
+____________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
+____________commit_dt = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+____________age_sec = (datetime.now(timezone.utc) - commit_dt).total_seconds()
+____________vn_commit_str = (commit_dt + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+____________if age_sec <= 16 * 3600:
+________________is_fresh = True
+________________st.session_state["ssi_meta"] = {"source": "SSI-Live (GitHub)", "last_updated": vn_commit_str, "freshness": f"FRESH ({int(age_sec//60)} phút trước)" if age_sec < 3600 else f"VALID ({age_sec/3600:.1f} giờ trước)", "is_fresh": True}
+____________else:
+________________st.session_state["ssi_meta"] = {"source": "SSI-Live (Expired)", "last_updated": vn_commit_str, "freshness": f"EXPIRED ({age_sec/3600:.1f} giờ trước > 16h)", "is_fresh": False}
+________if is_fresh:
+____________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
+____________df_gh = pd.read_csv(url_gh)
 ____________for _, r in df_gh.iterrows():
 ________________sym = str(r.get('CK', '')).strip().upper()
 ________________if len(sym) != 3 and sym not in ("VNINDEX", "HNXINDEX"): continue
@@ -415,6 +415,7 @@ ________for item in res_tcbs.get("data", []):
 ____________sym = str(item.get("ticker", "")).strip().upper()
 ____________if classify_asset_type(sym) != "STOCK": continue
 ____________gia_tt = float(item.get("cp") or item.get("rp") or 0)
+____________if gia_tt <= 0: continue
 ____________nn_b = float(item.get("fbv") or 0)
 ____________nn_s = float(item.get("fsv") or 0)
 ____________auto_map[sym] = {
@@ -424,15 +425,15 @@ ________________"volume": float(item.get("tv") or 0),
 ________________"nn_mua": nn_b, "nn_ban": nn_s, "nn_net": nn_b - nn_s,
 ________________"bid_ask_ratio": 1.0, "status": "LO", "source": "TCBS-Auto"
 ____________}
-        record_api_status("Realtime_TCBS", len(auto_map) > 0, "" if len(auto_map) > 0 else "TCBS trả về 0 mã")
-        if len(auto_map) > 0 and not st.session_state.get("ssi_meta", {}).get("is_fresh"):
-            now_tcbs_str = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
-            st.session_state["ssi_meta"] = {"source": "TCBS-Auto Fallback", "last_updated": now_tcbs_str, "freshness": "LIVE_API (Dự phòng)", "is_fresh": True}
-    except Exception as e:
-        record_api_status("Realtime_TCBS", False, str(e))
-    if not auto_map and "ssi_meta" not in st.session_state:
-        st.session_state["ssi_meta"] = {"source": "NONE", "last_updated": "N/A", "freshness": "UNAVAILABLE", "is_fresh": False}
-    return auto_map
+________record_api_status("Realtime_TCBS", len(auto_map) > 0, "" if len(auto_map) > 0 else "TCBS trả về 0 mã")
+________if len(auto_map) > 0 and not st.session_state.get("ssi_meta", {}).get("is_fresh"):
+____________now_tcbs_str = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+____________st.session_state["ssi_meta"] = {"source": "TCBS-Auto Fallback", "last_updated": now_tcbs_str, "freshness": "LIVE_API (Dự phòng)", "is_fresh": True}
+____except Exception as e:
+________record_api_status("Realtime_TCBS", False, str(e))
+____if not auto_map and "ssi_meta" not in st.session_state:
+________st.session_state["ssi_meta"] = {"source": "NONE", "last_updated": "N/A", "freshness": "UNAVAILABLE", "is_fresh": False}
+____return auto_map
 import time
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_fetch_ohlc(sym: str, orig_sym: str, is_index: bool, days: int, end_ts: int, start_ts: int, today_str: str) -> tuple:

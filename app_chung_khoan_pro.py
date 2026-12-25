@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.7-Final"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.7-Final - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.7-Final)")
-st.markdown("Phiên bản **V10.0.7-Final – Institutional Intelligence**: **Closed-Loop Outcome Evaluator • Cost-Lock Guard • Strict T+2 Isolation • 5-Band Calibration & Tracking**.")
+MODEL_VERSION = "V10.0.8.1"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.8.1 - Security Master)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.8.1)")
+st.markdown("Phiên bản **V10.0.8.1 – Institutional Intelligence**: **Security Master 6-Field • Asset Classification (STOCK/ETF/CW) • Strict Fallback Transparency**.")
 cost_col1, cost_col2 = st.columns((1.6, 3.4))
 ROUNDTRIP_COST_PCT = cost_col1.selectbox(
 ____"⚙️ Chi phí khứ hồi giả định (Phí mua + Bán/Thuế + Trượt giá):",
@@ -655,12 +655,84 @@ ____return df, rt
 HOSE_KNOWN = {'AAA','AAM','AAT','ABR','ABS','ABT','ACB','ACC','ACG','ACL','ADG','ADP','ADS','AGG','AGM','AGR','ANV','APG','APH','ASG','ASM','ASP','AST','BAF','BBC','BCE','BCG','BCM','BFC','BHN','BIC','BID','BKG','BMC','BMI','BMP','BRC','BSI','BTP','BTT','BVH','BWE','C32','C47','CCI','CCL','CDC','CHP','CIG','CII','CKG','CLC','CLL','CLW','CMG','CMV','CMX','CNG','COM','CRC','CRE','CSM','CSV','CTD','CTF','CTG','CTI','CTR','CTS','CVT','D2D','DAH','DAT','DBC','DBD','DBT','DC4','DCL','DCM','DGC','DGW','DHA','DHC','DHG','DHM','DIG','DLG','DMC','DPG','DPM','DPR','DQC','DRC','DRH','DRL','DSN','DTA','DTL','DTT','DVP','DXG','DXS','DXV','EIB','ELC','EMC','EVE','EVF','EVG','FCM','FCN','FDC','FIR','FIT','FMC','FPT','FRT','FTS','GAS','GDT','GEG','GEX','GIL','GMC','GMD','GMH','GSP','GTA','GVR','HAG','HAH','HAI','HAP','HAR','HAS','HAX','HBC','HCD','HCM','HDB','HDC','HDG','HHP','HHS','HHV','HID','HII','HMC','HNA','HNG','HPG','HPX','HQC','HRC','HSG','HSL','HT1','HTG','HTI','HTL','HTN','HTV','HU1','HU3','HUB','HVH','HVN','HVX','ICT','IDI','IJC','ILB','IMP','ITA','ITC','ITD','JVC','KBC','KDC','KDH','KHG','KHP','KMR','KOS','KPF','KSB','L10','LAF','LBM','LCG','LCM','LDG','LEC','LGC','LGL','LHG','LIX','LM8','LPB','LSS','MBB','MCM','MCP','MDG','MHC','MIG','MSB','MSH','MSN','MWG','NAF','NAV','NBB','NCT','NHA','NHH','NHT','NKG','NLG','NNC','NO1','NSC','NT2','NTL','NVL','NVT','OCB','OGC','OPC','ORS','PAC','PAN','PC1','PDN','PDR','PET','PGC','PGD','PGI','PGV','PHC','PHR','PIT','PJT','PLP','PLX','PMG','PNC','PNJ','POM','POW','PPC','PSH','PTB','PTC','PTL','PVD','PVP','PVT','QBS','QCG','RAL','RDP','REE','S4A','SAB','SAM','SAV','SBA','SBT','SBV','SC5','SCD','SCR','SCS','SFC','SFG','SFI','SGN','SGR','SGT','SHA','SHB','SHI','SHP','SIP','SJD','SJF','SJS','SKG','SMA','SMB','SMC','SPM','SRC','SRF','SSB','SSC','SSI','ST8','STB','STG','STK','SVC','SVD','SVI','SVT','SZC','SZL','TBC','TCB','TCD','TCH','TCI','TCL','TCM','TCO','TCR','TCT','TCX','TDC','TDG','TDH','TDM','TDP','TDW','TEG','THG','THI','TIP','TIX','TLD','TLG','TLH','TMP','TMS','TMT','TN1','TNA','TNC','TNH','TNI','TNT','TPB','TPC','TRA','TRC','TSC','TTA','TTB','TTE','TTF','TV2','TVB','TVS','TVT','TYA','UIC','VAF','VCA','VCB','VCF','VCG','VCI','VCK','VCP','VDS','VFG','VGC','VHC','VHM','VIB','VIC','VID','VIP','VIX','VJC','VMD','VND','VNE','VNG','VNL','VNM','VNS','VOS','VPB','VPD','VPG','VPH','VPI','VPL','VPS','VRC','VRE','VSC','VSH','VSI','VTB','VTO','VTP','YBM','YEG'}
 HNX_KNOWN = {'AAV','ADC','ALT','AMC','AME','AMV','API','APP','APS','ARM','ART','ATS','BAB','BAX','BBS','BCC','BCF','BDB','BED','BKC','BLF','BNA','BPC','BSC','BST','BTS','BTW','BVS','BXH','C69','CAG','CAN','CAP','CAR','CCM','CEO','CET','CIA','CJC','CKV','CLH','CLM','CMC','CMS','CPC','CSC','CTB','CTC','CTM','CTP','CTT','CX8','D11','DAD','DAE','DC2','DDG','DHP','DHT','DIH','DL1','DNC','DNM','DNP','DP3','DPC','DS3','DST','DTD','DTG','DTK','DVG','DVM','DXP','DZM','EBS','ECI','EID','EVS','FID','GDW','GIC','GKM','GLT','GMA','GMX','HAD','HAT','HBS','HCC','HCT','HDA','HEV','HGM','HHC','HJS','HKT','HLC','HLD','HMH','HMR','HOM','HTC','HUT','HVT','ICG','IDC','IDJ','IDV','INC','INN','IPA','ITQ','IVS','KDM','KHS','KKC','KLF','KMT','KSD','KSF','KSQ','KST','KSV','KTS','KTT','L14','L18','L40','L43','L61','L62','LAS','LBE','LCD','LDP','LHC','LIG','MAC','MAS','MBG','MBS','MCC','MCF','MCO','MDC','MED','MEL','MIM','MKV','MST','MVB','NAG','NAP','NBC','NBP','NBW','NDN','NDX','NET','NFC','NHC','NRC','NSH','NST','NTH','NTP','NVB','OCH','ONE','PBP','PCE','PCG','PCH','PCT','PDB','PEN','PGN','PGS','PGT','PHN','PIA','PIC','PJC','PLC','PMB','PMC','PMP','PMS','POT','PPE','PPP','PPS','PPT','PPY','PRC','PRE','PSC','PSD','PSE','PSI','PSW','PTD','PTI','PTS','PV2','PVB','PVC','PVG','PVI','PVL','PVS','PXK','QHD','QST','QTC','RCL','S55','S99','SAF','SCG','SCI','SD5','SD6','SD9','SDA','SDC','SDG','SDN','SDU','SEB','SED','SFN','SGC','SGD','SGH','SHE','SHN','SHS','SJ1','SJE','SLS','SMN','SMT','SPC','SPI','SRA','SSM','STC','STP','SVN','SZB','TA9','TAR','TBX','TC6','TDN','TDT','TET','TFC','THB','THD','THS','THT','TIG','TJC','TKC','TKU','TMB','TMC','TMX','TNG','TOT','TPH','TPP','TSB','TTC','TTH','TTL','TTT','TV3','TV4','TVC','TVD','TXM','UNI','V12','V21','VC1','VC2','VC3','VC6','VC7','VC9','VCC','VCM','VCS','VDL','VE1','VE3','VE4','VE8','VFS','VGP','VGS','VHE','VHL','VIF','VIG','VIT','VLA','VMC','VMS','VNC','VNF','VNR','VNT','VSA','VSM','VTC','VTH','VTJ','VTV','VTZ','WCS','WSS','X20'}
 UPCOM_KNOWN = {'AAH','AAS','AAV','ABB','ABI','ACV','AGP','AGX','AMS','APF','AVC','BCR','BDG','BGE','BLI','BMJ','BOT','BSH','BSR','BVB','C4G','DDV','FOX','G36','GDA','HNG','KLB','LTG','MCH','MML','MSR','MVN','NAB','OIL','PGB','PHP','QNS','QTP','SGP','TVN','VAB','VEA','VGI','VGT','VOC','VTP'}
+ETF_KNOWN = {'E1VFVN30','FUEVFVND','FUESSVFL','FUESSV30','FUESSV50','FUEMAV30','FUEMAVND','FUEKIV30','FUEKIVFS','FUEIP100','FUEFCV50','FUEBFVND'}
+INDEX_KNOWN = {'VNINDEX','HNXINDEX','HNX','VN30','HNX30','UPINDEX'}
+def classify_asset_type(symbol: str, api_type: str = "") -> str:
+____sym = symbol.upper().strip()
+____t_up = str(api_type or "").upper().strip()
+____if sym in INDEX_KNOWN or t_up in ("INDEX", "IDX"):
+________return "OTHER"
+____if sym in ETF_KNOWN or sym.startswith("FUE") or sym.startswith("E1V") or t_up in ("ETF", "FUND"):
+________return "ETF"
+____if (len(sym) == 8 and sym.startswith("C")) or t_up in ("CW", "WARRANT", "COVERED_WARRANT"):
+________return "CW"
+____if len(sym) == 3 and sym.isalpha() and t_up in ("", "STOCK", "EQUITY", "CS"):
+________return "STOCK"
+____return "OTHER"
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_security_master(symbol: str) -> dict:
+____# Security Master 6 truong chuan (V10.0.8.1): symbol, exchange, asset_type, status, source, is_tradable
+____sym = symbol.upper().strip()
+____asset_type = classify_asset_type(sym)
+____known_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else ""))
+____try:
+________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
+________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
+________items = res_vnd.get("data", [])
+________if items and isinstance(items, list):
+____________it = items[0]
+____________fl = str(it.get("floor", "")).upper().strip()
+____________exchange = fl if fl in ("HOSE", "HNX", "UPCOM") else (known_ex if known_ex else "HOSE")
+____________api_t = str(it.get("type", "")).upper().strip()
+____________refined_type = classify_asset_type(sym, api_t)
+____________raw_st = str(it.get("status", "LISTED")).upper().strip()
+____________is_listed = raw_st in ("LISTED", "ACTIVE", "NORMAL", "")
+____________status_std = "ACTIVE" if is_listed else f"RESTRICTED_{raw_st}"
+____________is_tradable = (refined_type == "STOCK") and is_listed
+____________record_api_status("SecurityMaster_VNDirect", True)
+____________return {
+________________"symbol": sym,
+________________"exchange": exchange,
+________________"asset_type": refined_type,
+________________"status": status_std,
+________________"source": "VNDIRECT_API",
+________________"is_tradable": is_tradable
+____________}
+____except Exception as e:
+________record_api_status("SecurityMaster_VNDirect", False, f"{sym}: {str(e)[:70]}")
+____# Fallback minh bach khi API loi: Tuyet doi khong gia vo la du lieu day du
+____if known_ex:
+________return {
+____________"symbol": sym,
+____________"exchange": known_ex,
+____________"asset_type": asset_type,
+____________"status": "FALLBACK_KNOWN",
+____________"source": "STATIC_PARTIAL_FALLBACK",
+____________"is_tradable": (asset_type == "STOCK")
+________}
+____return {
+________"symbol": sym,
+________"exchange": "HOSE",
+________"asset_type": asset_type,
+________"status": "UNVERIFIED_TICKER",
+________"source": "STATIC_PARTIAL_FALLBACK",
+________"is_tradable": False
+____}
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
-____known_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else ""))
-____default_ex = known_ex if known_ex else "HOSE"
-____res = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": default_ex, "fund_status": "DATA_WARNING"}
+____sm_info = get_security_master(sym)
+____res = {
+________"roe": None, "pe": None, "pb": None, "de": None, "cr": None,
+________"exchange": sm_info["exchange"],
+________"asset_type": sm_info["asset_type"],
+________"trading_status": sm_info["status"],
+________"master_source": sm_info["source"],
+________"is_tradable": sm_info["is_tradable"],
+________"fund_status": "DATA_WARNING"
+____}
+____if not sm_info["is_tradable"]:
+________return res
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
 ________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
@@ -677,18 +749,6 @@ ________else:
 ____________record_api_status("Fundamental_TCBS", False, f"{sym}: Danh sách chỉ số cơ bản trống")
 ____except Exception as e:
 ________record_api_status("Fundamental_TCBS", False, f"{sym}: {str(e)[:80]}")
-____if not known_ex:
-________try:
-____________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
-____________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
-____________items = res_vnd.get("data", [])
-____________if items and isinstance(items, list):
-________________fl = str(items[0].get("floor", "")).upper()
-________________if fl in ["HOSE", "HNX", "UPCOM"]:
-____________________res["exchange"] = fl
-________________record_api_status("Exchange_VNDirect", True)
-________except Exception as e:
-____________record_api_status("Exchange_VNDirect", False, f"{sym}: {str(e)[:80]}")
 ____return res
 @st.cache_data(ttl=600, show_spinner=False)
 def get_foreign_flow_api(symbol: str) -> float:
@@ -1589,10 +1649,13 @@ ________if sym in tickers:
 ____________return sec
 ____return "Khác"
 @st.cache_data(ttl=900, show_spinner=False)
-def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> list:
-____# Pheu tang 1: Chia han ngach can bang 3 san (90 HOSE + 40 HNX + 20 UPCOM) de khong bo sot song HNX/UPCOM
+def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> tuple:
+____# Pheu tang 1 (V10.0.8.1): Chi nhan STOCK co so, phan san chuan & bao cao nguon minh bach
 ____hose_pool, hnx_pool, upcom_pool = {}, {}, {}
+____universe_source = "API_LIVE"
 ____def route_pool(sym: str, score_v: float):
+________if classify_asset_type(sym) != "STOCK":
+____________return
 ________if sym in HOSE_KNOWN:
 ____________hose_pool[sym] = max(hose_pool.get(sym, 0.0), score_v)
 ________elif sym in HNX_KNOWN:
@@ -1603,7 +1666,7 @@ ________else:
 ____________hose_pool[sym] = max(hose_pool.get(sym, 0.0), score_v)
 ____if iboard_data:
 ________for sym, d in iboard_data.items():
-____________if len(sym) == 3 and sym not in ("VNINDEX", "HNXINDEX"):
+____________if classify_asset_type(sym) == "STOCK":
 ________________val = float(d.get("volume", 0)) * float(d.get("close", 0))
 ________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0)) * 0.5
 ________________min_v = 0.8e9 if (sym in HNX_KNOWN or sym in UPCOM_KNOWN) else 2.0e9
@@ -1618,11 +1681,12 @@ ________________t = str(it.get("ticker", "")).strip().upper()
 ________________cp = float(it.get("cp") or 0)
 ________________val = float(it.get("tv") or 0) * cp
 ________________min_v = 0.8e9 if (t in HNX_KNOWN or t in UPCOM_KNOWN) else 2.0e9
-________________if len(t) == 3 and val >= min_v:
+________________if classify_asset_type(t) == "STOCK" and val >= min_v:
 ____________________route_pool(t, val)
 ________except Exception:
-____________pass
-____# Bo sung cac ma tru HNX30 & UPCOM tieu bieu neu nguon API chi tra ve HOSE
+____________universe_source = "STATIC_PARTIAL_FALLBACK"
+____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 40:
+________universe_source = "STATIC_PARTIAL_FALLBACK"
 ____for h_sym in ('ACB','BVS','CEO','DTD','DXP','HUT','IDC','IDJ','L14','L18','LAS','LHC','MBS','NBC','NDN','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'):
 ________hnx_pool.setdefault(h_sym, 1.0)
 ____for u_sym in ('AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'):
@@ -1632,8 +1696,8 @@ ____top_hnx = [x[0] for x in sorted(hnx_pool.items(), key=lambda x: x[1], revers
 ____top_upcom = [x[0] for x in sorted(upcom_pool.items(), key=lambda x: x[1], reverse=True)[:20]]
 ____combined = top_hose + [m for m in top_hnx if m not in top_hose] + [m for m in top_upcom if m not in top_hose and m not in top_hnx]
 ____if len(combined) >= 40:
-________return combined[:max_tickers]
-____return list(fallback_tuple)
+________return combined[:max_tickers], universe_source
+____return [m for m in fallback_tuple if classify_asset_type(m) == "STOCK"], "STATIC_PARTIAL_FALLBACK"
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL", ai_prob_t3: float = 50.0, rs_20d: float = 0.0, ai_prob_t10: float = 50.0):
 ____if fund_info is None:
 ________fund_info = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
@@ -2253,6 +2317,12 @@ ____w10 = round(float((analogs['Ret_10D_Net'] > 0).mean() * 100.0), 1)
 ____a10 = round(float(analogs['Ret_10D_Net'].mean()), 2)
 ____return {"rows": rows, "win_3d": w3, "avg_3d": a3, "win_10d": w10, "avg_10d": a10, "count": len(analogs)}
 def analyze_one_stock(symbol: str, days_history: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
+____sm_chk = get_security_master(symbol)
+____if not sm_chk["is_tradable"]:
+________st.error(f"⛔ Từ chối phân tích {symbol}: Phân loại tài sản `{sm_chk['asset_type']}` | Trạng thái `{sm_chk['status']}` (Nguồn: `{sm_chk['source']}`) — Hệ thống chỉ phân tích cổ phiếu cơ sở (`STOCK`) đủ điều kiện giao dịch.")
+________return
+____if sm_chk["source"] == "STATIC_PARTIAL_FALLBACK":
+________st.warning(f"⚠️ **Security Master Fallback (`STATIC_PARTIAL_FALLBACK`):** Không kết nối được API danh mục VNDirect cho mã **{symbol}**, đang dùng phân loại dự phòng nội bộ (Sàn: `{sm_chk['exchange']}`).")
 ____chk_data = get_stock_data_checked(symbol, days=days_history, min_bars=120)
 ____df = chk_data["df"]
 ____if chk_data["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or df.empty:
@@ -2396,6 +2466,9 @@ def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE", roundt
 ____return predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_pct=roundtrip_cost_pct)
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL", roundtrip_cost_pct: float = 0.60):
 ____try:
+________sm_m = get_security_master(ma)
+________if not sm_m["is_tradable"]:
+____________return None
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
 ________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 60: return None
@@ -2664,7 +2737,12 @@ ____nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1
 ____only_good_bt = cs3.checkbox("🛡️ Chỉ giữ mã có Lịch sử Sóng tốt", value=False)
 ____if st.button("⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay", type="primary"):
 ________nhom_val = DANH_MUC_NHOM[nhom_chon]
-________ds_quet = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150) if nhom_val == "DYNAMIC" else list(nhom_val)
+________if nhom_val == "DYNAMIC":
+____________ds_quet, universe_source = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150)
+____________if universe_source == "STATIC_PARTIAL_FALLBACK":
+________________st.warning("⚠️ **Security Master (`STATIC_PARTIAL_FALLBACK`):** API bảng điện gặp gián đoạn, hệ thống đang sử dụng danh mục dự phòng tĩnh (không phải toàn bộ thị trường).")
+________else:
+____________ds_quet, universe_source = [m for m in nhom_val if classify_asset_type(m) == "STOCK"], "CURATED_SECTOR"
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())

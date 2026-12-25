@@ -2635,7 +2635,7 @@ ____return predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_p
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL", roundtrip_cost_pct: float = 0.60):
 ____try:
 ________sm_m = get_security_master(ma)
-________if not sm_m.get("is_tradable", False):
+________if sm_m.get("Asset_Type") != "STOCK" or sm_m.get("Trading_Status") in ("OFFICIAL_HALTED", "HALTED_OR_DELISTED"):
 ____________return None
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
@@ -2643,7 +2643,6 @@ ________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 
 ________if int((df_ma['volume'].tail(5) <= 0).sum()) >= 3:
 ____________sm_m["Trading_Status"] = "ILLIQUID_ZERO_VOL"
 ____________sm_m["is_tradable"] = False
-____________return None
 ________df_ma, rt_info = merge_realtime_iboard(df_ma, ma, iboard_data)
 ________df_ma = add_technical_indicators(df_ma).dropna()
 ________if len(df_ma) < 45: return None
@@ -2713,6 +2712,8 @@ ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
 ____________"Mom_Quality": mom_quality, "Mom_Flag": mom_flag,
 ____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
+____________"SM_Tradable": bool(sm_m.get("is_tradable", False)), "SM_Trading_Status": sm_m.get("Trading_Status", "DATA_GAP_UNVERIFIED"), "SM_Source": sm_m.get("Source", "STATIC_PARTIAL_FALLBACK"),
+____________"Xác minh SM": "✅ ACTIVE_TRADABLE" if sm_m.get("is_tradable", False) else f"⚠️ {sm_m.get('Trading_Status', 'UNVERIFIED')}",
 ____________"Data_Status": chk_m["status"], "Data_Score": chk_m.get("data_score", 0), "Data_Timestamp": str(df_ma['time'].iloc[-1]),
 ____________"AI_Status_T2": ai_res.get("status2", "DISABLED"), "AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
 ____________"Alpha (100đ)": sig["alpha_score"], "Score_Short": sig["score_short"], "Score_Swing": sig["score_swing"],
@@ -2885,6 +2886,27 @@ ________with st.spinner(f"Đang phân tích chuyên sâu mã {symbol}..."):
 ____________analyze_one_stock(symbol, days_history, nav_von, risk_pct, iboard_data=iboard_dict)
 with tab2:
 ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 5 Cổ Phiếu Đáng Đầu Tư Nhất Hôm Nay")
+____sm_preview_map, sm_preview_meta = get_bulk_security_master()
+____op_mode_now = sm_preview_meta.get("operating_mode", "SAFE_MODE") if isinstance(sm_preview_meta, dict) else "SAFE_MODE"
+____ssi_m = st.session_state.get("ssi_meta", {"source": "NONE", "last_updated": "N/A", "freshness": "UNKNOWN", "is_fresh": False})
+____scan_df_prev = pd.DataFrame(st.session_state["scan_kq"]) if st.session_state.get("scan_kq") else pd.DataFrame()
+____unverified_cnt_disp = f"{int((~scan_df_prev['SM_Tradable']).sum())} mã trong lần quét cuối" if (not scan_df_prev.empty and "SM_Tradable" in scan_df_prev.columns) else ("Toàn bộ (Chế độ SAFE MODE)" if op_mode_now == "SAFE_MODE" else "0 mã (Chờ quét)")
+____verified_cnt_disp = f"{sm_preview_meta.get('verified_stocks', 0):,} cổ phiếu ({sm_preview_meta.get('status', 'EMPTY')})"
+____if sm_preview_meta.get("missing_floors"):
+________verified_cnt_disp += f" — Thiếu sàn: {', '.join(sm_preview_meta['missing_floors'])}"
+____status_board_rows = [
+________{"Chỉ tiêu Giám sát": "1. Chế độ Vận hành Hệ thống", "Trạng thái & Giá trị Thực tế": f"{'🟢 NORMAL' if op_mode_now == 'NORMAL' else ('🟡 DEGRADED (Dùng Cache)' if op_mode_now == 'DEGRADED' else '🟠 SAFE MODE (Khóa Top Picks)')}"},
+________{"Chỉ tiêu Giám sát": "2. Bảng điện SSI iBoard / Realtime", "Trạng thái & Giá trị Thực tế": f"{'🟢 Đang hoạt động' if len(iboard_dict) > 0 else '🔴 Không hoạt động'} ({len(iboard_dict)} mã | Nguồn: {ssi_m.get('source', 'N/A')})"},
+________{"Chỉ tiêu Giám sát": "3. Thời điểm & Độ mới SSI (Last Updated)", "Trạng thái & Giá trị Thực tế": f"{ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'UNKNOWN')}"},
+________{"Chỉ tiêu Giám sát": "4. Security Master API (VNDirect)", "Trạng thái & Giá trị Thực tế": f"{'🟢 Hoạt động' if op_mode_now == 'NORMAL' else '🔴 Lỗi API (' + str(sm_preview_meta.get('api_error', 'Timeout/Empty')) + ')'}"},
+________{"Chỉ tiêu Giám sát": "5. Cache Security Master (TTL 6h)", "Trạng thái & Giá trị Thực tế": f"{sm_preview_meta.get('cache_status', 'NO_CACHE')}"},
+________{"Chỉ tiêu Giám sát": "6. Danh mục Đã Xác Minh (ACTIVE_TRADABLE)", "Trạng thái & Giá trị Thực tế": verified_cnt_disp},
+________{"Chỉ tiêu Giám sát": "7. Mã Chưa Xác Minh (UNVERIFIED)", "Trạng thái & Giá trị Thực tế": unverified_cnt_disp},
+________{"Chỉ tiêu Giám sát": "8. Quyền Phân tích Định lượng (Bảng dưới)", "Trạng thái & Giá trị Thực tế": "✅ CHO PHÉP (Phân tích tham khảo nếu đủ nến OHLCV)"},
+________{"Chỉ tiêu Giám sát": "9. Quyền Mở Top Picks (Hàng 1, 2, 3)", "Trạng thái & Giá trị Thực tế": "✅ MỞ CHO MÃ XÁC MINH" if op_mode_now in ("NORMAL", "DEGRADED") else "⛔ KHÓA TOÀN BỘ (Do thiếu Security Master hợp lệ)"}
+____]
+____with st.expander(f"📡 TRẠNG THÁI NGUỒN DỮ LIỆU & CHẾ ĐỘ VẬN HÀNH: [{op_mode_now}] | SSI: {ssi_m.get('last_updated', 'N/A')}", expanded=(op_mode_now != "NORMAL")):
+________st.dataframe(pd.DataFrame(status_board_rows), use_container_width=True, hide_index=True)
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))
 ____ma_rieng = cf2.text_input("Thêm mã riêng (cách dấu phẩy):", placeholder="VD: BSR, KBC, TCB").upper().strip()
@@ -2910,14 +2932,16 @@ ____only_good_bt = cs3.checkbox("🛡️ Chỉ giữ mã có Lịch sử Sóng t
 ____if st.button("⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay", type="primary"):
 ________nhom_val = DANH_MUC_NHOM[nhom_chon]
 ________if nhom_val == "DYNAMIC":
-____________ds_quet, universe_source = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150)
-____________if universe_source == "STATIC_PARTIAL_FALLBACK":
-________________st.error("⛔ **Fail-Closed (`STATIC_PARTIAL_FALLBACK`):** Không kết nối được Security Master API và không có bản lưu đệm hợp lệ — Khóa quét Top Picks tự động để tránh khuyến nghị mã chưa xác minh niêm yết.")
-________________st.stop()
-____________elif universe_source in ("PARTIAL_UNIVERSE", "STALE_MASTER_CACHE"):
-________________st.warning(f"⚠️ **Cảnh báo Security Master (`{universe_source}`):** Danh mục thị trường chưa đầy đủ 3 sàn hoặc đang dùng bản lưu đệm gần nhất; các mã chưa xác minh đều bị khóa Fail-Closed.")
+____________ds_quet, bulk_meta_run = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150)
+____________op_mode_run = bulk_meta_run.get("operating_mode", "SAFE_MODE") if isinstance(bulk_meta_run, dict) else "SAFE_MODE"
+____________if op_mode_run == "SAFE_MODE":
+________________st.warning("🟠 **Chế độ SAFE MODE:** Không có Security Master hợp lệ — Hệ thống tiếp tục quét phân tích định lượng tham khảo từ SSI/TCBS nhưng **khóa 100% Top Picks**.")
+____________elif op_mode_run == "DEGRADED":
+________________st.warning(f"🟡 **Chế độ DEGRADED:** VNDirect API gián đoạn, đang sử dụng Security Master Cache lấy lúc `{bulk_meta_run.get('cache_updated_at', 'N/A')}`.")
+____________elif bulk_meta_run.get("status") == "PARTIAL_UNIVERSE":
+________________st.warning(f"⚠️ **Cảnh báo `PARTIAL_UNIVERSE`:** Security Master chỉ nạp được một phần thị trường (Thiếu sàn: {', '.join(bulk_meta_run.get('missing_floors', []))}). Các mã ngoài danh mục xác minh đều bị khóa Fail-Closed.")
 ________else:
-____________ds_quet, universe_source = [m for m in nhom_val if get_security_master(m).get("is_tradable", False)], "CURATED_VERIFIED"
+____________ds_quet = [m for m in nhom_val if classify_asset_type(m) == "STOCK"]
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
@@ -3010,8 +3034,12 @@ ____________n_chk = get_stock_news_sentiment(sym_c) if is_buy_cand else {"status
 ____________pc_c = float(r["Giá hiện tại (đ)"])
 ____________sl_3, tp_3 = float(r["Cắt lỗ (đ)"]), float(r["Chốt lời (đ)"])
 ____________rr_3 = round(max(tp_3 - pc_c, 0.0) / max(pc_c - sl_3, 10.0), 2)
+____________sm_ok_c = bool(r.get("SM_Tradable", False))
+____________sm_st_c = str(r.get("SM_Trading_Status", "DATA_GAP_UNVERIFIED"))
 ____________sim_3 = run_master_simulation({
 ________________"symbol": sym_c,
+________________"sm_tradable": sm_ok_c,
+________________"sm_trading_status": sm_st_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],
@@ -3139,9 +3167,14 @@ ________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1
 ________________if len(picked) >= top_n:
 ____________________break
 ____________return picked
-________# HANG 1: TOP 5 LUOT SONG NGAN HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING)
+_________, cur_sm_meta = get_bulk_security_master()
+________active_op_mode = cur_sm_meta.get("operating_mode", "SAFE_MODE") if isinstance(cur_sm_meta, dict) else "SAFE_MODE"
+________allow_top_picks = (active_op_mode in ("NORMAL", "DEGRADED"))
+________# HANG 1: TOP 5 LUOT SONG NGAN HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING VA XAC MINH SM)
 ________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠN (T+3 ĐẾN T+5 — Đã qua Master Simulation Engine)")
 ________cond_short = (
+____________(allow_top_picks) &
+____________(df_raw["SM_Tradable"] == True) &
 ____________(df_raw["Master Gate (T+3)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Short"] >= 68) &
@@ -3171,9 +3204,11 @@ ____________________st.write(f"• 🎯 Chốt lời: {ptp:,.0f}đ ({tp_pct:+.1f
 ____________________st.write(f"• 💼 Đi vốn gợi ý: {sh:,} CP (~{(sh * pc)/1e6:,.1f}tr)" if sh > 0 else "• 💼 Đi vốn: 0 CP (Vượt 2% rủi ro)")
 ________else:
 ____________st.info("Hiện chưa có mã nào vượt qua đầy đủ 9 bước kiểm soát của Master Simulation Engine để lướt sóng T+3 an toàn.")
-________# HANG 2: TOP 5 SONG TRUNG HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING)
+________# HANG 2: TOP 5 SONG TRUNG HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING VA XAC MINH SM)
 ________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 Tuần – Vài Tháng | Đã qua Master Simulation Engine)")
 ________cond_swing = (
+____________(allow_top_picks) &
+____________(df_raw["SM_Tradable"] == True) &
 ____________(df_raw["Master Gate (T+10)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Swing"] >= 65) &
@@ -3202,6 +3237,8 @@ ________# HANG 3: AI DU BAO CO PHIEU TANG TIEP TAI PHIEN CHIEU T+2 (XEP HANG THE
 ________st.markdown(f"### 🔥 HÀNG 3: AI DỰ BÁO CỔ PHIẾU TĂNG TIẾP (Phiên chiều T+2 | Chi phí {ROUNDTRIP_COST_PCT:.2f}% — Đã qua Master Gate)")
 ________missing_mom_df = df_raw[(df_raw["Is_Liquid"] == True) & (df_raw["Ret_2D"] > 0.0) & (df_raw["Mom_Flag"] != "OK")]
 ________cond_t2_cont = (
+____________(allow_top_picks) &
+____________(df_raw["SM_Tradable"] == True) &
 ____________(df_raw["Master Gate (T+2)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Ret_2D"] > 0.0) &
@@ -3249,7 +3286,7 @@ ________________elif "ĐỘI LÁI" in dk: df_res = df_res[df_res["Radar Đội L
 ________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite"], errors="ignore")
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite", "SM_Tradable", "SM_Trading_Status", "SM_Source"], errors="ignore")
 ________df_res["Scan_ID"] = scan_id_now
 ________df_res = df_res.rename(columns={"Khuyến nghị": "Mẫu hình Kỹ thuật (Chưa qua Gate)"})
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)

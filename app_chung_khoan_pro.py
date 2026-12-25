@@ -408,7 +408,7 @@ ________url_tcbs = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/se
 ________res_tcbs = requests.get(url_tcbs, headers=headers, timeout=6).json()
 ________for item in res_tcbs.get("data", []):
 ____________sym = str(item.get("ticker", "")).strip().upper()
-____________if len(sym) != 3: continue
+____________if classify_asset_type(sym) != "STOCK": continue
 ____________gia_tt = float(item.get("cp") or item.get("rp") or 0)
 ____________if gia_tt <= 0: continue
 ____________nn_b = float(item.get("fbv") or 0)

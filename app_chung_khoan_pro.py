@@ -410,7 +410,6 @@ ________for item in res_tcbs.get("data", []):
 ____________sym = str(item.get("ticker", "")).strip().upper()
 ____________if classify_asset_type(sym) != "STOCK": continue
 ____________gia_tt = float(item.get("cp") or item.get("rp") or 0)
-____________if gia_tt <= 0: continue
 ____________nn_b = float(item.get("fbv") or 0)
 ____________nn_s = float(item.get("fsv") or 0)
 ____________auto_map[sym] = {
@@ -669,69 +668,156 @@ ________return "CW"
 ____if len(sym) == 3 and sym.isalpha() and t_up in ("", "STOCK", "EQUITY", "CS"):
 ________return "STOCK"
 ____return "OTHER"
+def _parse_vndirect_security_record(it: dict, sym_override: str = "", source_tag: str = "VNDIRECT_API", updated_ts: str = "") -> dict:
+____sym = (sym_override or str(it.get("code", ""))).upper().strip()
+____fl = str(it.get("floor", "")).upper().strip()
+____exchange = fl if fl in ("HOSE", "HNX", "UPCOM") else "UNKNOWN"
+____api_t = str(it.get("type", "")).upper().strip()
+____refined_type = classify_asset_type(sym, api_t)
+____raw_st_val = it.get("status")
+____raw_st = str(raw_st_val).upper().strip() if (raw_st_val is not None and pd.notna(raw_st_val)) else ""
+____if not raw_st or raw_st in ("NAN", "NONE"):
+________listing_status = "UNVERIFIED"
+________trading_status = "DATA_GAP_UNVERIFIED"
+____elif raw_st in ("LISTED", "ACTIVE", "NORMAL"):
+________listing_status = "LISTED"
+________if refined_type == "STOCK" and exchange in ("HOSE", "HNX", "UPCOM"):
+____________trading_status = "ACTIVE_TRADABLE"
+________else:
+____________trading_status = "DATA_GAP_UNVERIFIED"
+____elif any(k in raw_st for k in ("DELIST", "CANCEL", "EXPIRE")):
+________listing_status = raw_st
+________trading_status = "HALTED_OR_DELISTED"
+____elif any(k in raw_st for k in ("HALT", "SUSPEND", "RESTRICT", "STOP")):
+________listing_status = raw_st
+________trading_status = "OFFICIAL_HALTED"
+____else:
+________listing_status = raw_st
+________trading_status = "HALTED_OR_DELISTED"
+____is_tradable = (refined_type == "STOCK") and (exchange in ("HOSE", "HNX", "UPCOM")) and (trading_status == "ACTIVE_TRADABLE")
+____ts_now = updated_ts or (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+____return {
+________"Symbol": sym,
+________"Exchange": exchange,
+________"Asset_Type": refined_type,
+________"Listing_Status": listing_status,
+________"Source": source_tag,
+________"Last_Updated": ts_now,
+________"Trading_Status": trading_status,
+________"is_tradable": is_tradable
+____}
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_vndirect_bulk_paginated() -> tuple:
+____# Phan trang tu dong (Pagination) qua VNDirect API va kiem chung do day du 3 san (HOSE, HNX, UPCOM)
+____master_map = {}
+____now_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+____page = 1
+____page_size = 1000
+____max_pages = 8
+____fetch_ok = False
+____try:
+________while page <= max_pages:
+____________url_bulk = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=type:STOCK,ETF,CW&size={page_size}&page={page}"
+____________res = requests.get(url_bulk, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
+____________items = res.get("data", [])
+____________if not isinstance(items, list) or len(items) == 0:
+________________break
+____________fetch_ok = True
+____________for it in items:
+________________rec = _parse_vndirect_security_record(it, source_tag="VNDIRECT_API", updated_ts=now_ts)
+________________if rec["Symbol"]:
+____________________master_map[rec["Symbol"]] = rec
+____________tot_pages = int(res.get("totalPages") or 0)
+____________if (tot_pages > 0 and page >= tot_pages) or len(items) < page_size:
+________________break
+____________page += 1
+____except Exception as e:
+________record_api_status("SecurityMaster_Bulk_VNDirect", False, str(e)[:80])
+________return {}, {"status": "ERROR", "total": 0, "exchanges": {}, "last_updated": now_ts, "pages": page}
+____ex_counts = {}
+____type_counts = {}
+____for rec in master_map.values():
+________ex_k = rec.get("Exchange", "UNKNOWN")
+________tp_k = rec.get("Asset_Type", "OTHER")
+________ex_counts[ex_k] = ex_counts.get(ex_k, 0) + 1
+________type_counts[tp_k] = type_counts.get(tp_k, 0) + 1
+____has_3_floors = all(ex_counts.get(fl, 0) >= 50 for fl in ("HOSE", "HNX", "UPCOM"))
+____is_complete = fetch_ok and (len(master_map) >= 1000) and has_3_floors
+____meta_status = "COMPLETE_UNIVERSE" if is_complete else ("PARTIAL_UNIVERSE" if len(master_map) > 0 else "EMPTY")
+____record_api_status("SecurityMaster_Bulk_VNDirect", is_complete, "" if is_complete else f"{meta_status}: {len(master_map)} mã | Sàn: {ex_counts}")
+____return master_map, {"status": meta_status, "total": len(master_map), "exchanges": ex_counts, "types": type_counts, "last_updated": now_ts, "pages": page}
+def get_bulk_security_master() -> tuple:
+____# Luu dem Last-Known-Good Snapshot trong session_state de chong dut gay khi cache het han ma API loi
+____master_map, meta = _fetch_vndirect_bulk_paginated()
+____if master_map and meta.get("status") in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"):
+________st.session_state["sm_last_good_map"] = master_map
+________st.session_state["sm_last_good_meta"] = meta
+________return master_map, meta
+____cached_map = st.session_state.get("sm_last_good_map")
+____cached_meta = st.session_state.get("sm_last_good_meta")
+____if isinstance(cached_map, dict) and len(cached_map) > 0:
+________stale_map = {}
+________orig_ts = cached_meta.get("last_updated", "UNKNOWN") if isinstance(cached_meta, dict) else "UNKNOWN"
+________for sym_k, rec_v in cached_map.items():
+____________r_copy = dict(rec_v)
+____________r_copy["Source"] = "STALE_MASTER_CACHE"
+____________r_copy["Last_Updated"] = orig_ts
+____________r_copy["Trading_Status"] = "DATA_GAP_UNVERIFIED"
+____________r_copy["is_tradable"] = False
+____________stale_map[sym_k] = r_copy
+________stale_meta = dict(cached_meta) if isinstance(cached_meta, dict) else {}
+________stale_meta["status"] = "STALE_MASTER_CACHE"
+________return stale_map, stale_meta
+____return {}, meta
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_security_master(symbol: str) -> dict:
-____# Security Master 6 truong chuan (V10.0.8.1): symbol, exchange, asset_type, status, source, is_tradable
+____# Security Master 6 truong chuan (Symbol, Exchange, Asset_Type, Listing_Status, Source, Last_Updated) + Trading_Status doc lap
 ____sym = symbol.upper().strip()
-____asset_type = classify_asset_type(sym)
-____known_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else ""))
+____bulk_map, _ = get_bulk_security_master()
+____if sym in bulk_map:
+________return dict(bulk_map[sym])
+____now_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
 ____try:
 ________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=code:{sym}"
 ________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
 ________items = res_vnd.get("data", [])
 ________if items and isinstance(items, list):
-____________it = items[0]
-____________fl = str(it.get("floor", "")).upper().strip()
-____________exchange = fl if fl in ("HOSE", "HNX", "UPCOM") else (known_ex if known_ex else "HOSE")
-____________api_t = str(it.get("type", "")).upper().strip()
-____________refined_type = classify_asset_type(sym, api_t)
-____________raw_st = str(it.get("status", "LISTED")).upper().strip()
-____________is_listed = raw_st in ("LISTED", "ACTIVE", "NORMAL", "")
-____________status_std = "ACTIVE" if is_listed else f"RESTRICTED_{raw_st}"
-____________is_tradable = (refined_type == "STOCK") and is_listed
+____________rec = _parse_vndirect_security_record(items[0], sym_override=sym, source_tag="VNDIRECT_API", updated_ts=now_ts)
 ____________record_api_status("SecurityMaster_VNDirect", True)
-____________return {
-________________"symbol": sym,
-________________"exchange": exchange,
-________________"asset_type": refined_type,
-________________"status": status_std,
-________________"source": "VNDIRECT_API",
-________________"is_tradable": is_tradable
-____________}
+____________return rec
 ____except Exception as e:
 ________record_api_status("SecurityMaster_VNDirect", False, f"{sym}: {str(e)[:70]}")
-____# Fallback minh bach khi API loi: Tuyet doi khong gia vo la du lieu day du
-____if known_ex:
-________return {
-____________"symbol": sym,
-____________"exchange": known_ex,
-____________"asset_type": asset_type,
-____________"status": "FALLBACK_KNOWN",
-____________"source": "STATIC_PARTIAL_FALLBACK",
-____________"is_tradable": (asset_type == "STOCK")
-________}
+____# Fallback minh bach khi API loi: Tuyet doi khong tu gan HOSE va khong khang dinh is_tradable = True
+____asset_type = classify_asset_type(sym)
+____known_ex = "HOSE" if sym in HOSE_KNOWN else ("HNX" if sym in HNX_KNOWN else ("UPCOM" if sym in UPCOM_KNOWN else "UNKNOWN"))
 ____return {
-________"symbol": sym,
-________"exchange": "HOSE",
-________"asset_type": asset_type,
-________"status": "UNVERIFIED_TICKER",
-________"source": "STATIC_PARTIAL_FALLBACK",
+________"Symbol": sym,
+________"Exchange": known_ex,
+________"Asset_Type": asset_type,
+________"Listing_Status": "UNVERIFIED",
+________"Source": "STATIC_PARTIAL_FALLBACK",
+________"Last_Updated": now_ts,
+________"Trading_Status": "DATA_GAP_UNVERIFIED",
 ________"is_tradable": False
 ____}
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_fundamental_ratios(symbol: str) -> dict:
 ____sym = symbol.upper().strip()
 ____sm_info = get_security_master(sym)
+____ex_safe = sm_info["Exchange"] if sm_info["Exchange"] in ("HOSE", "HNX", "UPCOM") else "HOSE"
 ____res = {
 ________"roe": None, "pe": None, "pb": None, "de": None, "cr": None,
-________"exchange": sm_info["exchange"],
-________"asset_type": sm_info["asset_type"],
-________"trading_status": sm_info["status"],
-________"master_source": sm_info["source"],
+________"exchange": ex_safe,
+________"raw_exchange": sm_info["Exchange"],
+________"asset_type": sm_info["Asset_Type"],
+________"listing_status": sm_info["Listing_Status"],
+________"trading_status": sm_info["Trading_Status"],
+________"master_source": sm_info["Source"],
+________"last_updated": sm_info["Last_Updated"],
 ________"is_tradable": sm_info["is_tradable"],
 ________"fund_status": "DATA_WARNING"
 ____}
-____if not sm_info["is_tradable"]:
+____if sm_info["Asset_Type"] != "STOCK":
 ________return res
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
@@ -1650,54 +1736,66 @@ ____________return sec
 ____return "Khác"
 @st.cache_data(ttl=900, show_spinner=False)
 def get_dynamic_top_tickers(fallback_tuple: tuple, iboard_data: dict = None, max_tickers: int = 150) -> tuple:
-____# Pheu tang 1 (V10.0.8.1): Chi nhan STOCK co so, phan san chuan & bao cao nguon minh bach
+____# Pheu tang 1 (V10.0.8.1-R2): Fail-Closed xuyen suot — chi chap nhan ma ACTIVE_TRADABLE tu Security Master chuan
 ____hose_pool, hnx_pool, upcom_pool = {}, {}, {}
-____universe_source = "API_LIVE"
+____bulk_sm, bulk_meta = get_bulk_security_master()
+____meta_stat = bulk_meta.get("status", "EMPTY") if isinstance(bulk_meta, dict) else "EMPTY"
+____def _is_verified_tradable(sym: str) -> tuple:
+________s_up = sym.upper().strip()
+________rec = bulk_sm.get(s_up)
+________if not rec or not rec.get("is_tradable", False):
+____________return False, "UNKNOWN"
+________return True, rec.get("Exchange", "UNKNOWN")
 ____def route_pool(sym: str, score_v: float):
-________if classify_asset_type(sym) != "STOCK":
+________ok_stock, ex_std = _is_verified_tradable(sym)
+________if not ok_stock:
 ____________return
-________if sym in HOSE_KNOWN:
+________if ex_std == "HOSE":
 ____________hose_pool[sym] = max(hose_pool.get(sym, 0.0), score_v)
-________elif sym in HNX_KNOWN:
+________elif ex_std == "HNX":
 ____________hnx_pool[sym] = max(hnx_pool.get(sym, 0.0), score_v)
-________elif sym in UPCOM_KNOWN:
+________elif ex_std == "UPCOM":
 ____________upcom_pool[sym] = max(upcom_pool.get(sym, 0.0), score_v)
-________else:
-____________hose_pool[sym] = max(hose_pool.get(sym, 0.0), score_v)
-____if iboard_data:
+____if iboard_data and bulk_sm:
 ________for sym, d in iboard_data.items():
-____________if classify_asset_type(sym) == "STOCK":
+____________ok_s, ex_s = _is_verified_tradable(sym)
+____________if ok_s:
 ________________val = float(d.get("volume", 0)) * float(d.get("close", 0))
 ________________nn_abs = abs(float(d.get("nn_net", 0))) * float(d.get("close", 0)) * 0.5
-________________min_v = 0.8e9 if (sym in HNX_KNOWN or sym in UPCOM_KNOWN) else 2.0e9
+________________min_v = 0.8e9 if ex_s in ("HNX", "UPCOM") else 2.0e9
 ________________if val >= min_v:
 ____________________route_pool(sym, val + nn_abs)
-____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
+____if bulk_sm and (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
 ________try:
 ____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
 ____________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
 ____________for it in res.get("data", []):
 ________________t = str(it.get("ticker", "")).strip().upper()
+________________ok_s, ex_s = _is_verified_tradable(t)
+________________if not ok_s:
+____________________continue
 ________________cp = float(it.get("cp") or 0)
 ________________val = float(it.get("tv") or 0) * cp
-________________min_v = 0.8e9 if (t in HNX_KNOWN or t in UPCOM_KNOWN) else 2.0e9
-________________if classify_asset_type(t) == "STOCK" and val >= min_v:
+________________min_v = 0.8e9 if ex_s in ("HNX", "UPCOM") else 2.0e9
+________________if val >= min_v:
 ____________________route_pool(t, val)
 ________except Exception:
-____________universe_source = "STATIC_PARTIAL_FALLBACK"
-____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 40:
-________universe_source = "STATIC_PARTIAL_FALLBACK"
-____for h_sym in ('ACB','BVS','CEO','DTD','DXP','HUT','IDC','IDJ','L14','L18','LAS','LHC','MBS','NBC','NDN','NTP','NVB','PLC','PVC','PVI','PVS','SHS','SLS','TAR','TNG','VC3','VCS','VGS','VIG','VNR'):
-________hnx_pool.setdefault(h_sym, 1.0)
-____for u_sym in ('AAS','ABB','ACV','AGP','BCR','BSR','C4G','DDV','FOX','G36','MCH','MSR','OIL','QNS','QTP','SGP','VAB','VEA','VGI','VGT','VOC','VTP'):
-________upcom_pool.setdefault(u_sym, 1.0)
+____________pass
+____if bulk_sm:
+________for sym_m, rec_m in bulk_sm.items():
+____________if rec_m.get("is_tradable", False):
+________________ex_m = rec_m.get("Exchange")
+________________if ex_m == "HNX": hnx_pool.setdefault(sym_m, 1.0)
+________________elif ex_m == "UPCOM": upcom_pool.setdefault(sym_m, 1.0)
+________________elif ex_m == "HOSE": hose_pool.setdefault(sym_m, 1.0)
 ____top_hose = [x[0] for x in sorted(hose_pool.items(), key=lambda x: x[1], reverse=True)[:90]]
 ____top_hnx = [x[0] for x in sorted(hnx_pool.items(), key=lambda x: x[1], reverse=True)[:40]]
 ____top_upcom = [x[0] for x in sorted(upcom_pool.items(), key=lambda x: x[1], reverse=True)[:20]]
 ____combined = top_hose + [m for m in top_hnx if m not in top_hose] + [m for m in top_upcom if m not in top_hose and m not in top_hnx]
 ____if len(combined) >= 40:
-________return combined[:max_tickers], universe_source
-____return [m for m in fallback_tuple if classify_asset_type(m) == "STOCK"], "STATIC_PARTIAL_FALLBACK"
+________return combined[:max_tickers], meta_stat
+____# Khi API Security Master loi hoan toan (Fail-Closed): Tra ve danh sach rong thay vi cho ma chua xac minh di qua
+____return [], "STATIC_PARTIAL_FALLBACK"
 def evaluate_stock_signals(df_clean: pd.DataFrame, ai_pct_change: float = 0.0, ai_is_reliable: bool = False, fund_info: dict = None, min_liq_bil: float = 10.0, rt_info: dict = None, beta_val: float = 1.0, market_regime: str = "BULL", ai_prob_t3: float = 50.0, rs_20d: float = 0.0, ai_prob_t10: float = 50.0):
 ____if fund_info is None:
 ________fund_info = {"roe": None, "pe": None, "pb": None, "de": None, "cr": None, "exchange": "HOSE"}
@@ -2318,12 +2416,15 @@ ____a10 = round(float(analogs['Ret_10D_Net'].mean()), 2)
 ____return {"rows": rows, "win_3d": w3, "avg_3d": a3, "win_10d": w10, "avg_10d": a10, "count": len(analogs)}
 def analyze_one_stock(symbol: str, days_history: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
 ____sm_chk = get_security_master(symbol)
-____if not sm_chk["is_tradable"]:
-________st.error(f"⛔ Từ chối phân tích {symbol}: Phân loại tài sản `{sm_chk['asset_type']}` | Trạng thái `{sm_chk['status']}` (Nguồn: `{sm_chk['source']}`) — Hệ thống chỉ phân tích cổ phiếu cơ sở (`STOCK`) đủ điều kiện giao dịch.")
+____if sm_chk["Asset_Type"] != "STOCK" or sm_chk["Exchange"] == "UNKNOWN" or sm_chk["Trading_Status"] in ("OFFICIAL_HALTED", "HALTED_OR_DELISTED"):
+________st.error(f"⛔ Từ chối phân tích {symbol}: Loại `{sm_chk['Asset_Type']}` | Sàn `{sm_chk['Exchange']}` | Niêm yết `{sm_chk['Listing_Status']}` | Giao dịch `{sm_chk['Trading_Status']}` (Nguồn: `{sm_chk['Source']}` | Cập nhật: `{sm_chk['Last_Updated']}`).")
 ________return
-____if sm_chk["source"] == "STATIC_PARTIAL_FALLBACK":
-________st.warning(f"⚠️ **Security Master Fallback (`STATIC_PARTIAL_FALLBACK`):** Không kết nối được API danh mục VNDirect cho mã **{symbol}**, đang dùng phân loại dự phòng nội bộ (Sàn: `{sm_chk['exchange']}`).")
 ____chk_data = get_stock_data_checked(symbol, days=days_history, min_bars=120)
+____if not chk_data["df"].empty and int((chk_data["df"]['volume'].tail(5) <= 0).sum()) >= 3:
+________sm_chk["Trading_Status"] = "ILLIQUID_ZERO_VOL"
+________sm_chk["is_tradable"] = False
+____if not sm_chk["is_tradable"]:
+________st.warning(f"⚠️ **Chế độ Tham Khảo Fail-Closed (`{sm_chk['Trading_Status']}` | Nguồn: `{sm_chk['Source']}` | Cập nhật: `{sm_chk['Last_Updated']}`):** Mã **{symbol}** chưa đủ điều kiện xác minh giao dịch bình thường (`Listing_Status: {sm_chk['Listing_Status']}`). Hiển thị dữ liệu tham khảo nhưng **khóa giải ngân mới (0 CP)**.")
 ____df = chk_data["df"]
 ____if chk_data["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or df.empty:
 ________st.error(f"⛔ Từ chối phân tích {symbol}: {chk_data['reason']}")
@@ -2370,7 +2471,7 @@ ________"is_t3_rebound": sig.get("is_t3_rebound", False),
 ________"portfolio_risk": evaluate_portfolio_risk(symbol, nav_von),
 ________"model_version": MODEL_VERSION
 ____})
-____effective_nav = nav_von * (sim_res["scale"] if is_buy_sig else 0.0)
+____effective_nav = nav_von * (sim_res["scale"] if (is_buy_sig and sm_chk["is_tradable"]) else 0.0)
 ____recommended_shares = min((int((effective_nav * (risk_pct / 100.0)) / max(current_price - gia_cat_lo, 10.0)) // 100) * 100, (int(effective_nav / current_price) // 100) * 100) if effective_nav > 0 else 0
 ____st.divider()
 ____m1, m2, m3, m4, m5, m6 = st.columns(6)
@@ -2467,11 +2568,15 @@ ____return predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_p
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL", roundtrip_cost_pct: float = 0.60):
 ____try:
 ________sm_m = get_security_master(ma)
-________if not sm_m["is_tradable"]:
+________if not sm_m.get("is_tradable", False):
 ____________return None
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
 ________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 60: return None
+________if int((df_ma['volume'].tail(5) <= 0).sum()) >= 3:
+____________sm_m["Trading_Status"] = "ILLIQUID_ZERO_VOL"
+____________sm_m["is_tradable"] = False
+____________return None
 ________df_ma, rt_info = merge_realtime_iboard(df_ma, ma, iboard_data)
 ________df_ma = add_technical_indicators(df_ma).dropna()
 ________if len(df_ma) < 45: return None
@@ -2740,9 +2845,12 @@ ________nhom_val = DANH_MUC_NHOM[nhom_chon]
 ________if nhom_val == "DYNAMIC":
 ____________ds_quet, universe_source = get_dynamic_top_tickers(DEFAULT_TOP_125, iboard_data=iboard_dict, max_tickers=150)
 ____________if universe_source == "STATIC_PARTIAL_FALLBACK":
-________________st.warning("⚠️ **Security Master (`STATIC_PARTIAL_FALLBACK`):** API bảng điện gặp gián đoạn, hệ thống đang sử dụng danh mục dự phòng tĩnh (không phải toàn bộ thị trường).")
+________________st.error("⛔ **Fail-Closed (`STATIC_PARTIAL_FALLBACK`):** Không kết nối được Security Master API và không có bản lưu đệm hợp lệ — Khóa quét Top Picks tự động để tránh khuyến nghị mã chưa xác minh niêm yết.")
+________________st.stop()
+____________elif universe_source in ("PARTIAL_UNIVERSE", "STALE_MASTER_CACHE"):
+________________st.warning(f"⚠️ **Cảnh báo Security Master (`{universe_source}`):** Danh mục thị trường chưa đầy đủ 3 sàn hoặc đang dùng bản lưu đệm gần nhất; các mã chưa xác minh đều bị khóa Fail-Closed.")
 ________else:
-____________ds_quet, universe_source = [m for m in nhom_val if classify_asset_type(m) == "STOCK"], "CURATED_SECTOR"
+____________ds_quet, universe_source = [m for m in nhom_val if get_security_master(m).get("is_tradable", False)], "CURATED_VERIFIED"
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())

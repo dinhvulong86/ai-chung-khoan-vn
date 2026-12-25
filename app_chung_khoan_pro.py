@@ -3171,7 +3171,7 @@ ________________sec_cnt[sec] = sec_cnt.get(sec, 0) + 1
 ________________if len(picked) >= top_n:
 ____________________break
 ____________return picked
-_________, cur_sm_meta = get_bulk_security_master()
+________cur_sm_map, cur_sm_meta = get_bulk_security_master()
 ________active_op_mode = cur_sm_meta.get("operating_mode", "SAFE_MODE") if isinstance(cur_sm_meta, dict) else "SAFE_MODE"
 ________allow_top_picks = (active_op_mode in ("NORMAL", "DEGRADED"))
 ________# HANG 1: TOP 5 LUOT SONG NGAN HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING VA XAC MINH SM)

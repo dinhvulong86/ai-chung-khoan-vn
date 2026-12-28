@@ -402,10 +402,10 @@ ____n_mins = now_vn.hour * 60 + now_vn.minute
 ____in_session_now = is_vn_trading_day(now_vn.date()) and (540 <= n_mins <= 900)
 ____age_min = max((now_vn - commit_dt_vn).total_seconds() / 60.0, 0.0)
 ____if in_session_now:
-________if c_date == now_vn.date() and age_min <= 20.0:
+________if c_date == now_vn.date() and age_min <= 15.0:
 ____________return "REALTIME", f"Đang cập nhật trong phiên ({int(age_min)} phút trước)", True
 ________elif c_date == now_vn.date() and age_min <= 180.0:
-____________return "STALE_DATA", f"Trễ dữ liệu trong phiên ({int(age_min)} phút trước > 20p)", False
+____________return "STALE_DATA", f"Trễ dữ liệu trong phiên ({int(age_min)} phút trước > 15p)", False
 ________else:
 ____________return "STALE_DATA", f"Dữ liệu phiên cũ ({commit_dt_vn.strftime('%Y-%m-%d %H:%M')})", False
 ____else:
@@ -415,81 +415,315 @@ ________elif c_date == last_tr_date and c_mins >= 540:
 ____________return "STALE_DATA", f"Dữ liệu giữa phiên {last_tr_date.strftime('%d/%m')} (Chưa có giá đóng cửa 15:00)", False
 ________else:
 ____________return "STALE_DATA", f"Quá hạn so với phiên gần nhất ({last_tr_date.strftime('%d/%m')})", False
-@st.cache_data(ttl=60, show_spinner=False)
-def get_auto_realtime_iboard() -> dict:
-____auto_map = {}
-____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
-____# 1. Uu tien doc tu tram GitHub SSI-Live va danh gia do moi theo Lich phien giao dich VN
+@st.cache_data(ttl=45, show_spinner=False)
+def _fetch_tier1_ssi_local_snapshot() -> tuple:
+____# Tang 1 Primary: Doc realtime_ssi.csv tu GitHub + kiem tra 5 truong metadata (generated_at, last_updated, source, session_date, sequence_id)
+____now_vn = (datetime.now(timezone.utc) + timedelta(hours=7)).replace(tzinfo=None)
+____commit_dt_vn = None
 ____try:
 ________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
-________meta_res = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
-________if isinstance(meta_res, list) and len(meta_res) > 0:
-____________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
-____________commit_dt_utc = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-____________commit_dt_vn = (commit_dt_utc + timedelta(hours=7)).replace(tzinfo=None)
-____________vn_commit_str = commit_dt_vn.strftime("%Y-%m-%d %H:%M:%S")
-____________f_code, f_desc, f_usable = classify_ssi_freshness(commit_dt_vn, now_vn.replace(tzinfo=None))
-____________st.session_state["ssi_meta"] = {"source": "SSI-Live (GitHub)", "last_updated": vn_commit_str, "freshness_code": f_code, "freshness": f"{f_code} ({f_desc})", "is_fresh": f_usable}
-____________if f_usable:
-________________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
-________________df_gh = pd.read_csv(url_gh)
-________________ssi_map_gh = {}
-________________for _, r_gh in df_gh.iterrows():
-____________________sym_gh = str(r_gh.get('CK', '')).strip().upper()
-____________________if not sym_gh or sym_gh == "NAN": continue
-____________________if len(sym_gh) != 3 and sym_gh not in ("VNINDEX", "HNXINDEX"): continue
-____________________gia_gh = float(r_gh.get('Gia') or 0)
-____________________if gia_gh <= 0: continue
-____________________nn_buy_gh = float(r_gh.get('NNMua') or 0)
-____________________nn_sell_gh = float(r_gh.get('NNBan') or 0)
-____________________bid_v_gh = float(r_gh.get('BidVol') or 0)
-____________________ask_v_gh = float(r_gh.get('AskVol') or 0)
-____________________ssi_map_gh[sym_gh] = {
-________________________"close": gia_gh, "tc": float(r_gh.get('TC') or gia_gh),
-________________________"high": float(r_gh.get('Cao') or gia_gh), "low": float(r_gh.get('Thap') or gia_gh),
-________________________"volume": float(r_gh.get('TongKL') or 0),
-________________________"nn_mua": nn_buy_gh, "nn_ban": nn_sell_gh, "nn_net": nn_buy_gh - nn_sell_gh,
-________________________"bid_ask_ratio": round(bid_v_gh / max(ask_v_gh, 1.0), 2),
-________________________"status": str(r_gh.get('Phien', 'LO')), "source": "SSI-Live"
-____________________}
-________________auto_map.update(ssi_map_gh)
+________r_m = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5)
+________if r_m.status_code == 200:
+____________meta_res = r_m.json()
+____________if isinstance(meta_res, list) and len(meta_res) > 0:
+________________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
+________________commit_dt_utc = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+________________commit_dt_vn = (commit_dt_utc + timedelta(hours=7)).replace(tzinfo=None)
 ____except Exception:
 ________pass
-____if len(auto_map) >= 20:
-________return auto_map
-____# 2. Tang du phong tu dong khi tram SSI tat hoac qua han: Bien doc lap rieng cho TCBS (08.2.1)
+____try:
+________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
+________r_csv = requests.get(url_gh, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'}, timeout=6)
+________if r_csv.status_code != 200:
+____________return {}, {"ok": False, "err": f"GitHub CSV HTTP {r_csv.status_code}", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
+________df_gh = pd.read_csv(io.StringIO(r_csv.content.decode("utf-8-sig")))
+________if df_gh.empty or len(df_gh) < 20:
+____________return {}, {"ok": False, "err": "File realtime_ssi.csv rỗng (< 20 mã)", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
+________has_row_ts = ("last_updated" in df_gh.columns) and ("generated_at" in df_gh.columns)
+________seq_id_val = int(pd.to_numeric(df_gh["sequence_id"], errors="coerce").dropna().max()) if "sequence_id" in df_gh.columns and pd.to_numeric(df_gh["sequence_id"], errors="coerce").notna().any() else 0
+________gen_at_str = str(df_gh["generated_at"].dropna().iloc[0]).strip() if "generated_at" in df_gh.columns and df_gh["generated_at"].notna().any() else (commit_dt_vn.strftime("%Y-%m-%d %H:%M:%S") if commit_dt_vn else "UNKNOWN")
+________last_upd_str = str(df_gh["last_updated"].dropna().iloc[0]).strip() if "last_updated" in df_gh.columns and df_gh["last_updated"].notna().any() else gen_at_str
+________sess_date_str = str(df_gh["session_date"].dropna().iloc[0]).strip() if "session_date" in df_gh.columns and df_gh["session_date"].notna().any() else last_upd_str[:10]
+________eval_dt = None
+________for cand_ts in (last_upd_str, gen_at_str):
+____________try:
+________________eval_dt = datetime.strptime(cand_ts[:19], "%Y-%m-%d %H:%M:%S")
+________________break
+____________except Exception:
+________________pass
+________if eval_dt is None:
+____________eval_dt = commit_dt_vn
+________f_code, f_desc, f_usable = classify_ssi_freshness(eval_dt, now_vn)
+________if not has_row_ts:
+____________f_desc = f"{f_desc} [Thiếu cột timestamp nội bộ CSV — Dùng GitHub commit]"
+________snap_map = {}
+________for _, r_gh in df_gh.iterrows():
+____________sym_gh = str(r_gh.get('CK', '')).strip().upper()
+____________if not sym_gh or sym_gh == "NAN":
+________________continue
+____________if len(sym_gh) != 3 and sym_gh not in ("VNINDEX", "HNXINDEX"):
+________________continue
+____________gia_gh = float(r_gh.get('Gia') or 0)
+____________if gia_gh <= 0:
+________________continue
+____________nn_buy_gh = float(r_gh.get('NNMua') or 0)
+____________nn_sell_gh = float(r_gh.get('NNBan') or 0)
+____________bid_v_gh = float(r_gh.get('BidVol') or 0)
+____________ask_v_gh = float(r_gh.get('AskVol') or 0)
+____________row_upd = str(r_gh.get('last_updated') or last_upd_str).strip()
+____________row_gen = str(r_gh.get('generated_at') or gen_at_str).strip()
+____________snap_map[sym_gh] = {
+________________"close": gia_gh, "tc": float(r_gh.get('TC') or gia_gh),
+________________"high": float(r_gh.get('Cao') or gia_gh), "low": float(r_gh.get('Thap') or gia_gh),
+________________"volume": float(r_gh.get('TongKL') or 0),
+________________"nn_mua": nn_buy_gh, "nn_ban": nn_sell_gh, "nn_net": nn_buy_gh - nn_sell_gh,
+________________"bid_ask_ratio": round(bid_v_gh / max(ask_v_gh, 1.0), 2),
+________________"status": str(r_gh.get('Phien', 'LO')),
+________________"source": "SSI_LOCAL_PRIMARY",
+________________"generated_at": row_gen,
+________________"last_updated": row_upd,
+________________"session_date": sess_date_str,
+________________"sequence_id": seq_id_val,
+________________"freshness_code": f_code
+____________}
+________return snap_map, {
+____________"ok": len(snap_map) >= 20,
+____________"tier": "TIER_1_SSI_LOCAL",
+____________"source": "SSI_LOCAL_PRIMARY",
+____________"generated_at": gen_at_str,
+____________"last_updated": last_upd_str,
+____________"session_date": sess_date_str,
+____________"sequence_id": seq_id_val,
+____________"has_row_ts": has_row_ts,
+____________"freshness_code": f_code,
+____________"freshness": f"{f_code} ({f_desc})",
+____________"is_fresh": f_usable,
+____________"count": len(snap_map),
+____________"err": ""
+________}
+____except Exception as e:
+________return {}, {"ok": False, "err": str(e)[:80], "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
+@st.cache_data(ttl=45, show_spinner=False)
+def _fetch_tier2_ssi_public_snapshot() -> tuple:
+____# Tang 2 Failover: SSI iBoard Public API (Snapshot doc lap, khong tron voi Tier 1)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
+____now_ts = now_vn.strftime("%Y-%m-%d %H:%M:%S")
+____sess_date = now_vn.strftime("%Y-%m-%d")
+____headers_ssi = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'https://ssi.com.vn', 'Referer': 'https://ssi.com.vn'}
+____snap_map = {}
+____errs = []
+____for fl_s in ("hose", "hnx", "upcom"):
+________try:
+____________url_s = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{fl_s}"
+____________r_s = requests.get(url_s, headers=headers_ssi, timeout=5)
+____________if r_s.status_code != 200:
+________________errs.append(f"{fl_s.upper()}:HTTP {r_s.status_code}")
+________________continue
+____________for it_s in r_s.json().get("data", []):
+________________sym_s = str(it_s.get("stockSymbol") or it_s.get("code") or "").strip().upper()
+________________if not sym_s or classify_asset_type(sym_s) != "STOCK":
+____________________continue
+________________gia_s = float(it_s.get("matchedPrice") or it_s.get("refPrice") or 0)
+________________if gia_s <= 0:
+____________________continue
+________________nn_b_s = float(it_s.get("buyForeignQtty") or 0)
+________________nn_s_s = float(it_s.get("sellForeignQtty") or 0)
+________________snap_map[sym_s] = {
+____________________"close": gia_s, "tc": float(it_s.get("refPrice") or gia_s),
+____________________"high": float(it_s.get("highest") or gia_s), "low": float(it_s.get("lowest") or gia_s),
+____________________"volume": float(it_s.get("nmTotalTradedQty") or 0),
+____________________"nn_mua": nn_b_s, "nn_ban": nn_s_s, "nn_net": nn_b_s - nn_s_s,
+____________________"bid_ask_ratio": 1.0,
+____________________"status": str(it_s.get("tradingSessionId") or "LO"),
+____________________"source": "SSI_PUBLIC_API",
+____________________"generated_at": now_ts,
+____________________"last_updated": now_ts,
+____________________"session_date": sess_date,
+____________________"sequence_id": 0,
+____________________"freshness_code": "REALTIME"
+________________}
+________except Exception as e:
+____________errs.append(f"{fl_s.upper()}:{str(e)[:35]}")
+____in_sess = is_vn_trading_day(now_vn.date()) and (540 <= (now_vn.hour * 60 + now_vn.minute) <= 900)
+____f_code = "REALTIME" if in_sess else "LAST_SESSION_DATA"
+____ok_s = len(snap_map) >= 50
+____record_api_status("Realtime_Tier2_SSIPublic", ok_s, "" if ok_s else " | ".join(errs))
+____return snap_map, {
+________"ok": ok_s,
+________"tier": "TIER_2_SSI_PUBLIC",
+________"source": "SSI_PUBLIC_API",
+________"generated_at": now_ts,
+________"last_updated": now_ts,
+________"session_date": sess_date,
+________"sequence_id": 0,
+________"has_row_ts": True,
+________"freshness_code": f_code if ok_s else "DATA_UNAVAILABLE",
+________"freshness": f"{f_code} (SSI Public API Failover)" if ok_s else "DATA_UNAVAILABLE",
+________"is_fresh": ok_s,
+________"count": len(snap_map),
+________"err": " | ".join(errs)
+____}
+@st.cache_data(ttl=45, show_spinner=False)
+def _fetch_tier3_tcbs_fallback_snapshot() -> tuple:
+____# Tang 3 Failover: TCBS Public API (Snapshot doc lap, khong tron voi Tier 1/2)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
+____now_ts = now_vn.strftime("%Y-%m-%d %H:%M:%S")
+____sess_date = now_vn.strftime("%Y-%m-%d")
 ____headers_tcbs = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
-____tcbs_map_auto = {}
+____snap_map = {}
 ____try:
 ________url_tcbs = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
 ________res_tcbs = requests.get(url_tcbs, headers=headers_tcbs, timeout=6).json()
 ________for item_tcbs in res_tcbs.get("data", []):
 ____________sym_tcbs = str(item_tcbs.get("ticker", "")).strip().upper()
-____________if not sym_tcbs or classify_asset_type(sym_tcbs) != "STOCK": continue
+____________if not sym_tcbs or classify_asset_type(sym_tcbs) != "STOCK":
+________________continue
 ____________gia_tcbs = float(item_tcbs.get("cp") or item_tcbs.get("rp") or 0)
-____________if gia_tcbs <= 0: continue
+____________if gia_tcbs <= 0:
+________________continue
 ____________nn_b_tcbs = float(item_tcbs.get("fbv") or 0)
 ____________nn_s_tcbs = float(item_tcbs.get("fsv") or 0)
-____________tcbs_map_auto[sym_tcbs] = {
+____________snap_map[sym_tcbs] = {
 ________________"close": gia_tcbs, "tc": float(item_tcbs.get("rp") or gia_tcbs),
 ________________"high": float(item_tcbs.get("hp") or gia_tcbs), "low": float(item_tcbs.get("lp") or gia_tcbs),
 ________________"volume": float(item_tcbs.get("tv") or 0),
 ________________"nn_mua": nn_b_tcbs, "nn_ban": nn_s_tcbs, "nn_net": nn_b_tcbs - nn_s_tcbs,
-________________"bid_ask_ratio": 1.0, "status": "LO", "source": "TCBS-Auto"
+________________"bid_ask_ratio": 1.0,
+________________"status": "LO",
+________________"source": "TCBS_FALLBACK_API",
+________________"generated_at": now_ts,
+________________"last_updated": now_ts,
+________________"session_date": sess_date,
+________________"sequence_id": 0,
+________________"freshness_code": "REALTIME"
 ____________}
-________auto_map.update(tcbs_map_auto)
-________record_api_status("Realtime_TCBS", len(auto_map) > 0, "" if len(auto_map) > 0 else "TCBS trả về 0 mã")
-________if len(auto_map) > 0 and not st.session_state.get("ssi_meta", {}).get("is_fresh"):
-____________now_tcbs_str = now_vn.strftime("%Y-%m-%d %H:%M:%S")
-____________in_sess = is_vn_trading_day(now_vn.date()) and (540 <= (now_vn.hour * 60 + now_vn.minute) <= 900)
-____________f_tcbs = "REALTIME" if in_sess else "LAST_SESSION_DATA"
-____________st.session_state["ssi_meta"] = {"source": "TCBS-Auto Fallback", "last_updated": now_tcbs_str, "freshness_code": f_tcbs, "freshness": f"{f_tcbs} (TCBS API)", "is_fresh": True}
+________in_sess = is_vn_trading_day(now_vn.date()) and (540 <= (now_vn.hour * 60 + now_vn.minute) <= 900)
+________f_code = "REALTIME" if in_sess else "LAST_SESSION_DATA"
+________ok_t = len(snap_map) >= 20
+________record_api_status("Realtime_Tier3_TCBS", ok_t, "" if ok_t else "TCBS trả về < 20 mã")
+________return snap_map, {
+____________"ok": ok_t,
+____________"tier": "TIER_3_TCBS_FALLBACK",
+____________"source": "TCBS_FALLBACK_API",
+____________"generated_at": now_ts,
+____________"last_updated": now_ts,
+____________"session_date": sess_date,
+____________"sequence_id": 0,
+____________"has_row_ts": True,
+____________"freshness_code": f_code if ok_t else "DATA_UNAVAILABLE",
+____________"freshness": f"{f_code} (TCBS Failover API)" if ok_t else "DATA_UNAVAILABLE",
+____________"is_fresh": ok_t,
+____________"count": len(snap_map),
+____________"err": "" if ok_t else "Empty TCBS"
+________}
 ____except Exception as e:
-________record_api_status("Realtime_TCBS", False, str(e))
-____if not auto_map:
-________prev_m = st.session_state.get("ssi_meta", {})
-________st.session_state["ssi_meta"] = {"source": prev_m.get("source", "NONE"), "last_updated": prev_m.get("last_updated", "N/A"), "freshness_code": "DATA_UNAVAILABLE", "freshness": "DATA_UNAVAILABLE (Không có dữ liệu bảng điện)", "is_fresh": False}
-____return auto_map
+________record_api_status("Realtime_Tier3_TCBS", False, str(e)[:80])
+________return {}, {"ok": False, "tier": "TIER_3_TCBS_FALLBACK", "source": "TCBS_FALLBACK_API", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False, "err": str(e)[:80]}
+def get_auto_realtime_iboard() -> dict:
+____# Primary Realtime Data & Automatic Failover Engine (Heartbeat + Anti-Flapping Hysteresis + Single-Source Snapshot Integrity)
+____now_vn = datetime.now(timezone.utc) + timedelta(hours=7)
+____now_ts = now_vn.strftime("%Y-%m-%d %H:%M:%S")
+____fo_state = st.session_state.setdefault("rt_failover_state", {
+________"active_tier": "TIER_1_SSI_LOCAL",
+________"consecutive_failures": 0,
+________"consecutive_recoveries": 0,
+________"last_heartbeat_ts": "N/A",
+________"last_sequence_id": 0,
+________"failover_reason": "NONE"
+____})
+____t1_map, t1_meta = _fetch_tier1_ssi_local_snapshot()
+____t1_healthy = t1_meta.get("ok", False) and t1_meta.get("is_fresh", False)
+____if t1_healthy:
+________prev_seq = int(fo_state.get("last_sequence_id") or 0)
+________cur_seq = int(t1_meta.get("sequence_id") or 0)
+________seq_advanced = (cur_seq > prev_seq) and (cur_seq > 0)
+________fo_state["consecutive_failures"] = 0
+________fo_state["consecutive_recoveries"] = int(fo_state.get("consecutive_recoveries") or 0) + 1
+________fo_state["last_heartbeat_ts"] = now_ts
+________if cur_seq > 0:
+____________fo_state["last_sequence_id"] = cur_seq
+________# Quy tac phuc hoi chong dao dong: Quay lai Tier 1 ngay neu dang o Tier 1, hoac sau >= 2 lan khoe lien tiep / tang sequence_id
+________if fo_state.get("active_tier") == "TIER_1_SSI_LOCAL" or fo_state["consecutive_recoveries"] >= 2 or seq_advanced:
+____________fo_state["active_tier"] = "TIER_1_SSI_LOCAL"
+____________fo_state["failover_reason"] = "NONE"
+____________record_api_status("Realtime_Primary_SSILocal", True)
+____________meta_out = dict(t1_meta)
+____________meta_out["failover_state"] = dict(fo_state)
+____________meta_out["snapshot_integrity"] = "SINGLE_SOURCE_PURE (SSI_LOCAL_PRIMARY)"
+____________st.session_state["ssi_meta"] = meta_out
+____________st.session_state["rt_last_good_snapshot"] = t1_map
+____________st.session_state["rt_last_good_meta"] = meta_out
+____________return t1_map
+____else:
+________fo_state["consecutive_recoveries"] = 0
+________fo_state["consecutive_failures"] = int(fo_state.get("consecutive_failures") or 0) + 1
+________err_why = t1_meta.get("err") or t1_meta.get("freshness") or "SSI Local quá hạn/mất kết nối"
+________fo_state["failover_reason"] = err_why
+________record_api_status("Realtime_Primary_SSILocal", False, f"Fail #{fo_state['consecutive_failures']}: {err_why}")
+________# Chong nhay nguon: Neu moi loi lan dau (consecutive_failures == 1) va co snapshot hop le gan nhat thi giu tam snapshot do truoc khi chuyen API
+________if fo_state["consecutive_failures"] < 2 and st.session_state.get("rt_last_good_snapshot"):
+____________hold_map = st.session_state["rt_last_good_snapshot"]
+____________hold_meta = dict(st.session_state.get("rt_last_good_meta", {}))
+____________hold_meta["freshness"] = f"HOLD_DEBOUNCE (Chờ xác nhận lỗi lần 2: {err_why})"
+____________hold_meta["failover_state"] = dict(fo_state)
+____________hold_meta["snapshot_integrity"] = "SINGLE_SOURCE_HELD (Anti-Flapping)"
+____________st.session_state["ssi_meta"] = hold_meta
+____________return hold_map
+____# Kich hoat Failover sang Tier 2 (SSI Public API)
+____t2_map, t2_meta = _fetch_tier2_ssi_public_snapshot()
+____if t2_meta.get("ok", False):
+________fo_state["active_tier"] = "TIER_2_SSI_PUBLIC"
+________fo_state["last_heartbeat_ts"] = now_ts
+________meta_out = dict(t2_meta)
+________meta_out["failover_state"] = dict(fo_state)
+________meta_out["snapshot_integrity"] = "SINGLE_SOURCE_PURE (SSI_PUBLIC_API)"
+________st.session_state["ssi_meta"] = meta_out
+________st.session_state["rt_last_good_snapshot"] = t2_map
+________st.session_state["rt_last_good_meta"] = meta_out
+________return t2_map
+____# Kich hoat Failover sang Tier 3 (TCBS Fallback API)
+____t3_map, t3_meta = _fetch_tier3_tcbs_fallback_snapshot()
+____if t3_meta.get("ok", False):
+________fo_state["active_tier"] = "TIER_3_TCBS_FALLBACK"
+________fo_state["last_heartbeat_ts"] = now_ts
+________meta_out = dict(t3_meta)
+________meta_out["failover_state"] = dict(fo_state)
+________meta_out["snapshot_integrity"] = "SINGLE_SOURCE_PURE (TCBS_FALLBACK_API)"
+________st.session_state["ssi_meta"] = meta_out
+________st.session_state["rt_last_good_snapshot"] = t3_map
+________st.session_state["rt_last_good_meta"] = meta_out
+________return t3_map
+____# Tier 4: Cache gan nhat (co canh bao STALE_DATA) hoac SAFE_DATA_MODE
+____cached_rt = st.session_state.get("rt_last_good_snapshot")
+____cached_rt_meta = st.session_state.get("rt_last_good_meta")
+____if isinstance(cached_rt, dict) and len(cached_rt) >= 20:
+________fo_state["active_tier"] = "TIER_4_STALE_CACHE"
+________stale_out = dict(cached_rt_meta) if isinstance(cached_rt_meta, dict) else {}
+________stale_out["source"] = f"STALE_CACHE ({stale_out.get('source', 'UNKNOWN')})"
+________stale_out["freshness_code"] = "STALE_DATA"
+________stale_out["freshness"] = f"STALE_DATA (Dùng lại bản chụp lúc {stale_out.get('last_updated', 'N/A')} — Tất cả nguồn RT lỗi)"
+________stale_out["is_fresh"] = False
+________stale_out["failover_state"] = dict(fo_state)
+________stale_out["snapshot_integrity"] = "STALE_SNAPSHOT_CACHE"
+________st.session_state["ssi_meta"] = stale_out
+________return cached_rt
+____fo_state["active_tier"] = "SAFE_DATA_MODE"
+____st.session_state["ssi_meta"] = {
+________"ok": False,
+________"tier": "SAFE_DATA_MODE",
+________"source": "NONE",
+________"generated_at": "N/A",
+________"last_updated": "N/A",
+________"session_date": "N/A",
+________"sequence_id": 0,
+________"freshness_code": "DATA_UNAVAILABLE",
+________"freshness": "DATA_UNAVAILABLE (SAFE DATA MODE — Khóa chức năng phụ thuộc Realtime)",
+________"is_fresh": False,
+________"count": 0,
+________"failover_state": dict(fo_state),
+________"snapshot_integrity": "NO_SNAPSHOT_SAFE_MODE"
+____}
+____return {}
 import time
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_fetch_ohlc(sym: str, orig_sym: str, is_index: bool, days: int, end_ts: int, start_ts: int, today_str: str) -> tuple:
@@ -3146,16 +3380,18 @@ ____"🏦 Nhóm Ngân hàng": ('ACB','BID','CTG','EIB','HDB','LPB','MBB','MSB','
 ____"🏗️ Nhóm BĐS & KCN": ('CEO','DIG','DXG','HDC','HDG','HUT','IDC','KBC','KDH','NLG','NVL','PDR','SZC','TCH','VHM','VIC','VPI','VRE','PHR','GVR'),
 ____"⚙️ Nhóm Thép - Dầu khí - Hóa chất - Công nghệ": ('HPG','HSG','NKG','BSR','GAS','OIL','PLX','POW','PVD','PVS','PVC','PVT','FPT','CMG','CTR','VGI','DGC','DCM','DPM','CSV','GMD','HAH','MWG','FRT','DGW','PNJ','VHC','ANV','DBC','HAG')
 }
-# Tự động kéo dữ liệu bảng điện Realtime SSI iBoard trước, sau đó gộp thêm file CSV nếu người dùng tải lên
+# Kien truc Primary Realtime Data & Automatic Failover (V10.0.8.2 — Khong tron lan snapshot giua cac nguon)
 iboard_dict = get_auto_realtime_iboard()
 auto_cnt = len(iboard_dict)
-with st.expander("📡 ĐỒNG BỘ BẢNG ĐIỆN REALTIME & KHỐI NGOẠI SSI iBOARD (Tự động API + Hỗ trợ CSV thủ công)", expanded=False):
-____if auto_cnt > 0:
-________st.info(f"🌐 Đã tự động đồng bộ trực tiếp {auto_cnt} mã từ SSI iBoard API! Bạn có thể tải thêm file CSV bên dưới nếu muốn ghi đè thủ công.")
-____uploaded_ssi = st.file_uploader("Tải lên 1 hoặc nhiều file CSV xuất từ ssi.com.vn (Tùy chọn):", type=["csv"], accept_multiple_files=True)
+ssi_meta_top = st.session_state.get("ssi_meta", {})
+with st.expander(f"📡 PRIMARY REALTIME & FAILOVER ENGINE [{ssi_meta_top.get('tier', 'INIT')}] — {auto_cnt} mã ({ssi_meta_top.get('freshness_code', 'N/A')})", expanded=False):
+____st.caption(f"🛡️ **Snapshot Integrity:** `{ssi_meta_top.get('snapshot_integrity', 'N/A')}` | **Seq ID:** `{ssi_meta_top.get('sequence_id', 0)}` | **Cập nhật:** `{ssi_meta_top.get('last_updated', 'N/A')}`")
+____uploaded_ssi = st.file_uploader("Tải lên file CSV xuất từ ssi.com.vn (Thay thế toàn bộ snapshot hiện tại, không trộn chéo):", type=["csv"], accept_multiple_files=True)
 ____csv_dict = parse_ssi_iboard_csv(uploaded_ssi)
 ____if csv_dict:
-________iboard_dict.update(csv_dict)
+________iboard_dict = csv_dict
+________now_csv_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+________st.session_state["ssi_meta"] = {"ok": True, "tier": "MANUAL_CSV_OVERRIDE", "source": "MANUAL_SSI_CSV", "generated_at": now_csv_ts, "last_updated": now_csv_ts, "session_date": now_csv_ts[:10], "sequence_id": 0, "freshness_code": "REALTIME", "freshness": f"REALTIME (CSV Thủ công lúc {now_csv_ts})", "is_fresh": True, "count": len(csv_dict), "snapshot_integrity": "SINGLE_SOURCE_PURE (MANUAL_CSV)"}
 ____if iboard_dict:
 ________nn_buy = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] > 0], key=lambda x: x[1], reverse=True)[:5]
 ________nn_sell = sorted([(k, v["nn_net"]/1000.0) for k, v in iboard_dict.items() if v["nn_net"] < 0], key=lambda x: x[1])[:5]
@@ -3258,8 +3494,8 @@ ____verified_cnt_disp = f"{sm_preview_meta.get('verified_stocks', 0):,} CP VERIF
 ____sm_api_disp = f"🟢 Hoạt động ({active_tier_now})" if op_mode_now == "NORMAL" else f"🔴 Chưa đạt chuẩn giao dịch ({sm_preview_meta.get('api_error', 'SM_UNREACHABLE')})" 
 ____status_board_rows = [ 
 ________{"Chỉ tiêu Giám sát": "1. Chế độ Vận hành & Phạm vi Cấp phép", "Trạng thái & Giá trị Thực tế": f"{'🟢 NORMAL' if op_mode_now == 'NORMAL' else ('🟡 DEGRADED (Cache)' if op_mode_now == 'DEGRADED' else '🟠 SAFE MODE')} | Phạm vi Top Picks: {scope_lbl_now}"}, 
-________{"Chỉ tiêu Giám sát": "2. Bảng điện SSI iBoard / Realtime", "Trạng thái & Giá trị Thực tế": f"{'🟢 Đang hoạt động' if len(iboard_dict) > 0 else '🔴 Không hoạt động'} ({len(iboard_dict)} mã | Nguồn: {ssi_m.get('source', 'N/A')})"}, 
-________{"Chỉ tiêu Giám sát": "3. Thời điểm & Độ mới SSI (Trading Calendar)", "Trạng thái & Giá trị Thực tế": f"{ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')}"}, 
+________{"Chỉ tiêu Giám sát": "2. Primary Realtime & Failover Tier", "Trạng thái & Giá trị Thực tế": f"{'🟢' if ssi_m.get('is_fresh') else '🟠'} {ssi_m.get('tier', 'SAFE_DATA_MODE')} ({len(iboard_dict)} mã | Seq #{ssi_m.get('sequence_id', 0)} | {ssi_m.get('snapshot_integrity', 'N/A')})"},
+________{"Chỉ tiêu Giám sát": "3. Heartbeat & Độ mới Dữ liệu (Trading Calendar)", "Trạng thái & Giá trị Thực tế": f"Cập nhật: {ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')} | Lỗi liên tiếp: {ssi_m.get('failover_state', {}).get('consecutive_failures', 0)}"},
 ________{"Chỉ tiêu Giám sát": "4. Multi-Tier Security Master (Tầng 1 & 2)", "Trạng thái & Giá trị Thực tế": sm_api_disp}, 
 ________{"Chỉ tiêu Giám sát": "5. Cache Timestamps (Gốc / Xác minh / Nạp)", "Trạng thái & Giá trị Thực tế": f"Tạo: {sm_preview_meta.get('generated_at', 'N/A')} | Xác minh: {sm_preview_meta.get('last_verified_at', 'N/A')} | Nạp: {sm_preview_meta.get('cache_loaded_at') or 'LIVE'}"}, 
 ________{"Chỉ tiêu Giám sát": "6. Universe Master Coverage (UMC)", "Trạng thái & Giá trị Thực tế": verified_cnt_disp}, 

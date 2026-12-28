@@ -3468,6 +3468,7 @@ ________________"symbol": sym_c,
 ________________"sm_tradable": sm_ok_c,
 ________________"sm_trading_status": sm_st_c,
 ________________"sm_gap_reason": sm_gap_c,
+________________"sm_scope_allowed": sm_scope_ok_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"market_status": cp_ex["status"],
 ________________"market_scale": cp_ex["scale"],
@@ -3490,6 +3491,7 @@ ________________"symbol": sym_c,
 ________________"sm_tradable": sm_ok_c,
 ________________"sm_trading_status": sm_st_c,
 ________________"sm_gap_reason": sm_gap_c,
+________________"sm_scope_allowed": sm_scope_ok_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],
@@ -3619,6 +3621,7 @@ ________st.markdown("### 🏛️ HÀNG 2: TOP CỔ PHIẾU SÓNG TRUNG HẠN (3 
 ________cond_swing = (
 ____________(allow_top_picks) &
 ____________(df_raw["SM_Tradable"] == True) &
+____________(df_raw["Sàn"].isin(allowed_scopes_top)) &
 ____________(df_raw["Master Gate (T+10)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Swing"] >= 65) &
@@ -3649,6 +3652,7 @@ ________missing_mom_df = df_raw[(df_raw["Is_Liquid"] == True) & (df_raw["Ret_2D"
 ________cond_t2_cont = (
 ____________(allow_top_picks) &
 ____________(df_raw["SM_Tradable"] == True) &
+____________(df_raw["Sàn"].isin(allowed_scopes_top)) &
 ____________(df_raw["Master Gate (T+2)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Ret_2D"] > 0.0) &

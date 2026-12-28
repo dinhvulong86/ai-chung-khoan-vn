@@ -3390,11 +3390,16 @@ ________________leading_sectors = df_sec_rank.head(3)["Nhóm Ngành"].tolist()
 ________________df_raw["Alpha (100đ)"] = df_raw.apply(lambda r: min(100, int(r["Alpha (100đ)"]) + 5) if r["Ngành"] in leading_sectors else r["Alpha (100đ)"], axis=1)
 ________________df_raw["Score_Short"] = df_raw.apply(lambda r: min(100, int(r["Score_Short"]) + 4) if r["Ngành"] in leading_sectors else r["Score_Short"], axis=1)
 ________________df_raw["Score_Swing"] = df_raw.apply(lambda r: min(100, int(r["Score_Swing"]) + 4) if r["Ngành"] in leading_sectors else r["Score_Swing"], axis=1)
-________adv, dec = df_raw[df_raw["Day_Chg"] > 0.1], df_raw[df_raw["Day_Chg"] < -0.1]
+________df_breadth_valid = df_raw[df_raw["Day_Chg"].notna() & (df_raw["Vol_Num"] > 0)].copy()
+________adv, dec = df_breadth_valid[df_breadth_valid["Day_Chg"] > 0.1], df_breadth_valid[df_breadth_valid["Day_Chg"] < -0.1]
 ________n_adv, n_dec = len(adv), len(dec)
+________n_unchg = max(len(df_breadth_valid) - n_adv - n_dec, 0)
+________n_scanned_tot = int(sm["total"]) if isinstance(sm, dict) else len(df_raw)
+________n_excluded_br = max(n_scanned_tot - len(df_breadth_valid), 0)
+________breadth_cov_pct = round((len(df_breadth_valid) / max(n_scanned_tot, 1)) * 100.0, 1)
 ________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/max(float(dec["Vol_Num"].sum()),1.0)), 2) if n_dec > 0 else 1.0
 ________b1, b2, b3, b4 = st.columns(4)
-________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm", f"A/D: {round(n_adv/max(n_dec,1),2)}x", delta_color="off")
+________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm / {n_unchg} Đứng", f"Mẫu tính: {len(df_breadth_valid)}/{n_scanned_tot} mã ({breadth_cov_pct}% | Loại {n_excluded_br} mã thiếu DL)", delta_color="off")
 ________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
 ________b3.metric("Ngành Dẫn Dắt Hôm Nay", leading_sectors[0] if leading_sectors else "Phân hóa", f"Top 2: {leading_sectors[1]}" if len(leading_sectors) > 1 else "", delta_color="off")
 ________raw_t3_cnt = int(len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI')]))
@@ -3431,11 +3436,13 @@ ____________rr_3 = round(max(tp_3 - pc_c, 0.0) / max(pc_c - sl_3, 10.0), 2)
 ____________sm_ok_c = bool(r.get("SM_Tradable", False))
 ____________sm_st_c = str(r.get("SM_Trading_Status", "DATA_GAP_UNVERIFIED"))
 ____________sm_gap_c = str(r.get("SM_Gap_Reason", "NONE"))
+____________sm_scope_ok_c = (str(r.get("Sàn", "")) in allowed_scopes_now)
 ____________sim_3 = run_master_simulation({
 ________________"symbol": sym_c,
 ________________"sm_tradable": sm_ok_c,
 ________________"sm_trading_status": sm_st_c,
 ________________"sm_gap_reason": sm_gap_c,
+________________"sm_scope_allowed": sm_scope_ok_c,
 ________________"data_status": r.get("Data_Status", "DATA_OK"),
 ________________"data_timestamp": r.get("Data_Timestamp", now_log_ts[:10]),
 ________________"market_status": cp_ex["status"],
@@ -3570,12 +3577,14 @@ ____________________break
 ____________return picked
 ________cur_sm_map, cur_sm_meta = get_bulk_security_master()
 ________active_op_mode = cur_sm_meta.get("operating_mode", "SAFE_MODE") if isinstance(cur_sm_meta, dict) else "SAFE_MODE"
-________allow_top_picks = (active_op_mode in ("NORMAL", "DEGRADED"))
+________allowed_scopes_top = cur_sm_meta.get("allowed_scopes", []) if isinstance(cur_sm_meta, dict) else []
+________allow_top_picks = (active_op_mode in ("NORMAL", "DEGRADED")) and (len(allowed_scopes_top) > 0)
 ________# HANG 1: TOP 5 LUOT SONG NGAN HAN (CHI LAY MA DA QUA CONG APPROVED / WARNING VA XAC MINH SM)
 ________st.markdown("### ⚡ HÀNG 1: TOP CỔ PHIẾU LƯỚT SÓNG NGẮN HẠN (T+3 ĐẾN T+5 — Đã qua Master Simulation Engine)")
 ________cond_short = (
 ____________(allow_top_picks) &
 ____________(df_raw["SM_Tradable"] == True) &
+____________(df_raw["Sàn"].isin(allowed_scopes_top)) &
 ____________(df_raw["Master Gate (T+3)"].isin(["APPROVED", "WARNING"])) &
 ____________(df_raw["Is_Liquid"] == True) &
 ____________(df_raw["Score_Short"] >= 68) &
@@ -3687,7 +3696,7 @@ ________________elif "ĐỘI LÁI" in dk: df_res = df_res[df_res["Radar Đội L
 ________________elif "KHỐI NGOẠI" in dk: df_res = df_res[df_res["NN_Net_K"] > 0]
 ________________elif "SEPA" in dk: df_res = df_res[df_res["SEPA / VCP"].str.contains("SEPA|VCP")]
 ________________elif "BÁN" in dk: df_res = df_res[df_res["Khuyến nghị"].str.contains("CẢNH BÁO BÁN|BẪY GIÁ|PHÂN KỲ ÂM")]
-________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite", "SM_Tradable", "SM_Trading_Status", "SM_Gap_Reason", "SM_Source"], errors="ignore")
+________df_res = df_res.drop(columns=["Điểm Số", "Is_BT_Good", "Is_Liquid", "Day_Chg", "Vol_Num", "NN_Net_K", "Avg_Hold", "ATR_Val", "Score_Short", "Score_Swing", "AI_Prob_T2", "AI_Prob_T3", "AI_Prob_T10", "AI_OK", "ROE", "Max_Buy_Short", "SL_Swing", "TP_Swing", "Is_SEPA", "Data_Status", "Data_Score", "Data_Timestamp", "AI_Status_T2", "AI_Status_T3", "AI_Status_T10", "Win_Streak", "Streak_Gain", "Streak_Range", "Ret_2D", "Biến động 2P", "Master Gate (T+2)", "Mom_Quality", "Mom_Flag", "T2_Composite", "SM_Tradable", "SM_Trading_Status", "SM_Gap_Reason", "SM_Source", "SM_Verification_Level"], errors="ignore")
 ________df_res["Scan_ID"] = scan_id_now
 ________df_res = df_res.rename(columns={"Khuyến nghị": "Mẫu hình Kỹ thuật (Chưa qua Gate)"})
 ________st.dataframe(df_res, use_container_width=True, hide_index=True)

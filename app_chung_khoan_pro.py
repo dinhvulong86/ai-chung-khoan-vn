@@ -14,10 +14,10 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.8.1-R4"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.8.1-R4 - Institutional Intelligence)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.8.1-R4)")
-st.markdown("Phiên bản **V10.0.8.1-R4 – Institutional Intelligence**: **Multi-Tier Security Master • 5-Criteria Source Verification • GitHub Persistent Cache • Trading Calendar Freshness**.")
+MODEL_VERSION = "V10.0.8.2-Stage1"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.8.2 - Market Coverage & Data Integrity)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.8.2-Stage1)")
+st.markdown("Phiên bản **V10.0.8.2-Stage1 – Market Coverage Intelligence**: **Cross-Source 3-Level Verification • Scope Permission • Dual Coverage (UMC & SEC) • Breadth & Cache Integrity**.")
 cost_col1, cost_col2 = st.columns((1.6, 3.4))
 ROUNDTRIP_COST_PCT = cost_col1.selectbox(
 ____"⚙️ Chi phí khứ hồi giả định (Phí mua + Bán/Thuế + Trượt giá):",
@@ -433,46 +433,51 @@ ____________st.session_state["ssi_meta"] = {"source": "SSI-Live (GitHub)", "last
 ____________if f_usable:
 ________________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
 ________________df_gh = pd.read_csv(url_gh)
-________________for _, r in df_gh.iterrows():
-____________________sym = str(r.get('CK', '')).strip().upper()
-____________________if len(sym) != 3 and sym not in ("VNINDEX", "HNXINDEX"): continue
-____________________gia_tt = float(r.get('Gia') or 0)
-____________________if gia_tt <= 0: continue
-____________________nn_buy = float(r.get('NNMua') or 0)
-____________________nn_sell = float(r.get('NNBan') or 0)
-____________________bid_v = float(r.get('BidVol') or 0)
-____________________ask_v = float(r.get('AskVol') or 0)
-____________________auto_map[sym] = {
-________________________"close": gia_tt, "tc": float(r.get('TC') or gia_tt),
-________________________"high": float(r.get('Cao') or gia_tt), "low": float(r.get('Thap') or gia_tt),
-________________________"volume": float(r.get('TongKL') or 0),
-________________________"nn_mua": nn_buy, "nn_ban": nn_sell, "nn_net": nn_buy - nn_sell,
-________________________"bid_ask_ratio": round(bid_v / max(ask_v, 1.0), 2),
-________________________"status": str(r.get('Phien', 'LO')), "source": "SSI-Live"
+________________ssi_map_gh = {}
+________________for _, r_gh in df_gh.iterrows():
+____________________sym_gh = str(r_gh.get('CK', '')).strip().upper()
+____________________if not sym_gh or sym_gh == "NAN": continue
+____________________if len(sym_gh) != 3 and sym_gh not in ("VNINDEX", "HNXINDEX"): continue
+____________________gia_gh = float(r_gh.get('Gia') or 0)
+____________________if gia_gh <= 0: continue
+____________________nn_buy_gh = float(r_gh.get('NNMua') or 0)
+____________________nn_sell_gh = float(r_gh.get('NNBan') or 0)
+____________________bid_v_gh = float(r_gh.get('BidVol') or 0)
+____________________ask_v_gh = float(r_gh.get('AskVol') or 0)
+____________________ssi_map_gh[sym_gh] = {
+________________________"close": gia_gh, "tc": float(r_gh.get('TC') or gia_gh),
+________________________"high": float(r_gh.get('Cao') or gia_gh), "low": float(r_gh.get('Thap') or gia_gh),
+________________________"volume": float(r_gh.get('TongKL') or 0),
+________________________"nn_mua": nn_buy_gh, "nn_ban": nn_sell_gh, "nn_net": nn_buy_gh - nn_sell_gh,
+________________________"bid_ask_ratio": round(bid_v_gh / max(ask_v_gh, 1.0), 2),
+________________________"status": str(r_gh.get('Phien', 'LO')), "source": "SSI-Live"
 ____________________}
+________________auto_map.update(ssi_map_gh)
 ____except Exception:
 ________pass
 ____if len(auto_map) >= 20:
 ________return auto_map
-____# 2. Tang du phong tu dong khi tram SSI tat hoac qua han: Goi truc tiep TCBS API
-____headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
+____# 2. Tang du phong tu dong khi tram SSI tat hoac qua han: Bien doc lap rieng cho TCBS (08.2.1)
+____headers_tcbs = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
+____tcbs_map_auto = {}
 ____try:
 ________url_tcbs = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
-________res_tcbs = requests.get(url_tcbs, headers=headers, timeout=6).json()
-________for item in res_tcbs.get("data", []):
-____________sym = str(item.get("ticker", "")).strip().upper()
-____________if classify_asset_type(sym) != "STOCK": continue
-____________gia_tt = float(item.get("cp") or item.get("rp") or 0)
-____________if gia_tt <= 0: continue
-____________nn_b = float(item.get("fbv") or 0)
-____________nn_s = float(item.get("fsv") or 0)
-____________auto_map[sym] = {
-________________"close": gia_tt, "tc": float(item.get("rp") or gia_tt),
-________________"high": float(item.get("hp") or gia_tt), "low": float(item.get("lp") or gia_tt),
-________________"volume": float(item.get("tv") or 0),
-________________"nn_mua": nn_b, "nn_ban": nn_s, "nn_net": nn_b - nn_s,
+________res_tcbs = requests.get(url_tcbs, headers=headers_tcbs, timeout=6).json()
+________for item_tcbs in res_tcbs.get("data", []):
+____________sym_tcbs = str(item_tcbs.get("ticker", "")).strip().upper()
+____________if not sym_tcbs or classify_asset_type(sym_tcbs) != "STOCK": continue
+____________gia_tcbs = float(item_tcbs.get("cp") or item_tcbs.get("rp") or 0)
+____________if gia_tcbs <= 0: continue
+____________nn_b_tcbs = float(item_tcbs.get("fbv") or 0)
+____________nn_s_tcbs = float(item_tcbs.get("fsv") or 0)
+____________tcbs_map_auto[sym_tcbs] = {
+________________"close": gia_tcbs, "tc": float(item_tcbs.get("rp") or gia_tcbs),
+________________"high": float(item_tcbs.get("hp") or gia_tcbs), "low": float(item_tcbs.get("lp") or gia_tcbs),
+________________"volume": float(item_tcbs.get("tv") or 0),
+________________"nn_mua": nn_b_tcbs, "nn_ban": nn_s_tcbs, "nn_net": nn_b_tcbs - nn_s_tcbs,
 ________________"bid_ask_ratio": 1.0, "status": "LO", "source": "TCBS-Auto"
 ____________}
+________auto_map.update(tcbs_map_auto)
 ________record_api_status("Realtime_TCBS", len(auto_map) > 0, "" if len(auto_map) > 0 else "TCBS trả về 0 mã")
 ________if len(auto_map) > 0 and not st.session_state.get("ssi_meta", {}).get("is_fresh"):
 ____________now_tcbs_str = now_vn.strftime("%Y-%m-%d %H:%M:%S")
@@ -769,23 +774,33 @@ def _parse_vndirect_security_record(it: dict, sym_override: str = "", source_tag
         "is_tradable": is_tradable
     }
 SM_CACHE_GH_FILE = "security_master_cache.json"
-SM_SCHEMA_VERSION = "SM_V10.0.8.1_R4"
-def _evaluate_sm_universe_quality(master_map: dict, source_name: str, generated_ts: str, epoch_val: float, err_type: str = "NONE", err_detail: str = "", has_explicit_status: bool = True) -> tuple:
-____# Kiem chung 5 tieu chuan nguon Security Master (Dieu kien A: Khong tu dong nang cap nguon du phong)
-____ex_counts = {}
+SM_SCHEMA_VERSION = "SM_V10.0.8.2_S1"
+EXPECTED_EXCHANGE_MIN = {"HOSE": 350, "HNX": 280, "UPCOM": 700}
+def _evaluate_sm_universe_quality(master_map: dict, source_name: str, generated_ts: str, epoch_val: float, err_type: str = "NONE", err_detail: str = "", has_explicit_status: bool = True, cross_verified: bool = False) -> tuple:
+____# Kiem chung 5 tieu chuan + Cross-Source Verification 3 cap (VERIFIED_TRADING / VERIFIED_LISTING / PARTIAL_VERIFICATION) + Scope Permission
+____ex_total_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0, "UNKNOWN": 0}
+____ex_stock_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
+____ex_tradable_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
 ____type_counts = {}
 ____verified_stocks = 0
+____verified_listing_cnt = 0
 ____missing_status_cnt = 0
 ____for rec in master_map.values():
 ________ex_k = rec.get("Exchange", "UNKNOWN")
 ________tp_k = rec.get("Asset_Type", "OTHER")
-________ex_counts[ex_k] = ex_counts.get(ex_k, 0) + 1
+________ex_total_counts[ex_k] = ex_total_counts.get(ex_k, 0) + 1
 ________type_counts[tp_k] = type_counts.get(tp_k, 0) + 1
+________if tp_k == "STOCK" and ex_k in ex_stock_counts:
+____________ex_stock_counts[ex_k] += 1
+________if rec.get("Listing_Status") == "LISTED":
+____________verified_listing_cnt += 1
 ________if rec.get("Trading_Status") == "DATA_GAP_UNVERIFIED" or rec.get("Listing_Status") == "UNVERIFIED":
 ____________missing_status_cnt += 1
 ________if rec.get("is_tradable"):
 ____________verified_stocks += 1
-____missing_floors = [fl for fl in ("HOSE", "HNX", "UPCOM") if ex_counts.get(fl, 0) < 100]
+____________if ex_k in ex_tradable_counts:
+________________ex_tradable_counts[ex_k] += 1
+____missing_floors = [fl for fl in ("HOSE", "HNX", "UPCOM") if ex_stock_counts.get(fl, 0) < 100]
 ____has_3_floors = (len(missing_floors) == 0)
 ____has_asset_types = (type_counts.get("STOCK", 0) >= 800) and ((type_counts.get("ETF", 0) + type_counts.get("CW", 0)) >= 1)
 ____has_status_field = has_explicit_status and (missing_status_cnt < max(len(master_map) * 0.25, 1))
@@ -794,32 +809,72 @@ ____if len(master_map) == 0:
 ________u_stat = "EMPTY"
 ____elif meets_5_criteria:
 ________u_stat = "COMPLETE_UNIVERSE"
-____elif not has_3_floors:
+____elif has_status_field and not has_3_floors and verified_stocks > 0:
 ________u_stat = "PARTIAL_UNIVERSE"
 ____else:
 ________u_stat = "PARTIAL_VERIFICATION"
-____# Neu nguon du phong khong dat du 5 tieu chuan -> Ha cap toan bo ve PARTIAL_VERIFICATION, khong cap ACTIVE_TRADABLE
+____# Cap nhat 5 truong truy xuat xac minh cho tung ma va khoa Fail-Closed neu chua du bang chung trang thai giao dich
 ____final_map = {}
-____if u_stat == "PARTIAL_VERIFICATION":
-________verified_stocks = 0
-________for sym_k, rec_v in master_map.items():
-____________r_c = dict(rec_v)
+____for sym_k, rec_v in master_map.items():
+________r_c = dict(rec_v)
+________if u_stat == "PARTIAL_VERIFICATION":
 ____________r_c["Trading_Status"] = "DATA_GAP_UNVERIFIED"
 ____________r_c["is_tradable"] = False
-____________final_map[sym_k] = r_c
-____else:
-________final_map = master_map
+____________v_lvl = "VERIFIED_LISTING" if (r_c.get("Listing_Status") == "LISTED" and cross_verified) else "PARTIAL_VERIFICATION"
+____________v_conf = "MEDIUM" if v_lvl == "VERIFIED_LISTING" else "LOW"
+________else:
+____________if r_c.get("is_tradable"):
+________________v_lvl = "VERIFIED_TRADING"
+________________v_conf = "HIGH"
+____________elif r_c.get("Listing_Status") == "LISTED":
+________________v_lvl = "VERIFIED_LISTING"
+________________v_conf = "MEDIUM"
+____________else:
+________________v_lvl = "PARTIAL_VERIFICATION"
+________________v_conf = "LOW"
+________r_c["Verification_Source"] = source_name
+________r_c["Verification_Timestamp"] = generated_ts
+________r_c["Verification_Level"] = v_lvl
+________r_c["Verification_Evidence"] = f"Listing={r_c.get('Listing_Status')} | Trading={r_c.get('Trading_Status')} | CrossCheck={'YES' if cross_verified else 'NO'}"
+________r_c["Verification_Confidence"] = v_conf
+________final_map[sym_k] = r_c
+____if u_stat == "PARTIAL_VERIFICATION":
+________verified_stocks = 0
+________ex_tradable_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
+____# Tinh quyen pham vi theo tung san (08.2.2 Scope Permission)
+____allowed_scopes = []
+____if u_stat in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"):
+________for fl in ("HOSE", "HNX", "UPCOM"):
+____________if ex_tradable_counts.get(fl, 0) >= 100 and (ex_tradable_counts.get(fl, 0) / max(ex_stock_counts.get(fl, 1), 1)) >= 0.70:
+________________allowed_scopes.append(fl)
+____scope_label = "ALL_3_EXCHANGES" if len(allowed_scopes) == 3 else (" + ".join(allowed_scopes) if allowed_scopes else "NONE")
+____# Tinh Universe Master Coverage (UMC) theo tung san va toan thi truong (08.2.3)
+____umc_by_ex = {}
+____for fl in ("HOSE", "HNX", "UPCOM"):
+________exp_n = max(ex_stock_counts.get(fl, 0), EXPECTED_EXCHANGE_MIN[fl])
+________ver_n = ex_tradable_counts.get(fl, 0)
+________umc_by_ex[fl] = {"expected": exp_n, "listed": ex_stock_counts.get(fl, 0), "verified_tradable": ver_n, "umc_pct": round((ver_n / max(exp_n, 1)) * 100.0, 1)}
+____tot_exp_all = sum(umc_by_ex[fl]["expected"] for fl in ("HOSE", "HNX", "UPCOM"))
+____umc_total_pct = round((verified_stocks / max(tot_exp_all, 1)) * 100.0, 1)
 ____meta = {
 ________"schema_version": SM_SCHEMA_VERSION,
 ________"source": source_name,
 ________"status": u_stat,
 ________"total": len(final_map),
+________"verified_listing": verified_listing_cnt,
 ________"verified_stocks": verified_stocks,
-________"exchanges": ex_counts,
+________"exchanges": ex_total_counts,
+________"stock_by_exchange": ex_stock_counts,
+________"tradable_by_exchange": ex_tradable_counts,
+________"umc_by_exchange": umc_by_ex,
+________"umc_total_pct": umc_total_pct,
+________"allowed_scopes": allowed_scopes,
+________"scope_label": scope_label,
 ________"types": type_counts,
 ________"missing_floors": missing_floors,
 ________"generated_at": generated_ts,
 ________"last_verified_at": generated_ts,
+________"cache_loaded_at": None,
 ________"epoch": epoch_val,
 ________"error_type": err_type,
 ________"api_error": err_detail,
@@ -828,8 +883,8 @@ ____}
 ____return final_map, meta
 @st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_tier1_vndirect_master() -> tuple:
-____# Tang 1: VNDirect Primary Security Master (Phan biet CONNECTION_ERROR vs QUERY_OR_EMPTY_ERROR)
-____master_map = {}
+____# Tang 1: VNDirect Primary Security Master (Bien doc lap hoa hoan toan)
+____vnd_map = {}
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
 ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
 ____page = 1
@@ -843,20 +898,20 @@ ____________if r_vnd.status_code != 200:
 ________________err_d = f"HTTP {r_vnd.status_code}"
 ________________record_api_status("SecurityMaster_Tier1_VNDirect", False, f"QUERY_OR_HTTP_ERROR: {err_d}")
 ________________return _evaluate_sm_universe_quality({}, "VNDIRECT_API", now_ts, now_dt.timestamp(), "QUERY_OR_HTTP_ERROR", err_d)
-____________res = r_vnd.json()
-____________items = res.get("data", [])
-____________if not isinstance(items, list) or len(items) == 0:
+____________res_vnd = r_vnd.json()
+____________items_vnd = res_vnd.get("data", [])
+____________if not isinstance(items_vnd, list) or len(items_vnd) == 0:
 ________________if page == 1:
 ____________________err_d = "API kết nối thành công nhưng trả về danh mục rỗng (data=[])"
 ____________________record_api_status("SecurityMaster_Tier1_VNDirect", False, f"QUERY_OR_EMPTY_ERROR: {err_d}")
 ____________________return _evaluate_sm_universe_quality({}, "VNDIRECT_API", now_ts, now_dt.timestamp(), "QUERY_OR_EMPTY_ERROR", err_d)
 ________________break
-____________for it in items:
-________________rec = _parse_vndirect_security_record(it, source_tag="VNDIRECT_API", updated_ts=now_ts)
-________________if rec["Symbol"]:
-____________________master_map[rec["Symbol"]] = rec
-____________tot_pages = int(res.get("totalPages") or 0)
-____________if (tot_pages > 0 and page >= tot_pages) or len(items) < page_size:
+____________for it_vnd in items_vnd:
+________________rec_vnd = _parse_vndirect_security_record(it_vnd, source_tag="VNDIRECT_API", updated_ts=now_ts)
+________________if rec_vnd["Symbol"]:
+____________________vnd_map[rec_vnd["Symbol"]] = rec_vnd
+____________tot_pages = int(res_vnd.get("totalPages") or 0)
+____________if (tot_pages > 0 and page >= tot_pages) or len(items_vnd) < page_size:
 ________________break
 ____________page += 1
 ____except requests.exceptions.RequestException as e:
@@ -867,36 +922,57 @@ ____except Exception as e:
 ________err_d = f"PARSE_ERROR: {str(e)[:75]}"
 ________record_api_status("SecurityMaster_Tier1_VNDirect", False, err_d)
 ________return _evaluate_sm_universe_quality({}, "VNDIRECT_API", now_ts, now_dt.timestamp(), "PARSE_ERROR", err_d)
-____f_map, meta = _evaluate_sm_universe_quality(master_map, "VNDIRECT_API", now_ts, now_dt.timestamp(), "NONE", "", has_explicit_status=True)
+____f_map, meta = _evaluate_sm_universe_quality(vnd_map, "VNDIRECT_API", now_ts, now_dt.timestamp(), "NONE", "", has_explicit_status=True, cross_verified=False)
 ____record_api_status("SecurityMaster_Tier1_VNDirect", meta["status"] == "COMPLETE_UNIVERSE", "" if meta["status"] == "COMPLETE_UNIVERSE" else f"{meta['status']}: {meta['total']} mã | Sàn: {meta['exchanges']}")
 ____return f_map, meta
 @st.cache_data(ttl=3600, show_spinner=False)
-def _fetch_tier2_ssi_secondary_master() -> tuple:
-____# Tang 2: SSI iBoard Exchange Master (Kiem chung du 5 tieu chuan truoc khi cap quyen xac minh)
-____master_map = {}
+def _fetch_tier2_cross_source_master() -> tuple:
+____# Tang 2: Doi chieu da nguon SSI Exchange API + Vietcap Listing API (Khong tu suy dien ACTIVE_TRADABLE neu thieu truong trang thai)
+____ssi_map = {}
+____vci_listing_map = {}
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
 ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-____headers_ssi = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'https://ssi.com.vn', 'Referer': 'https://ssi.com.vn'}
+____headers_ssi = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'https://iboard.ssi.com.vn', 'Referer': 'https://iboard.ssi.com.vn/'}
 ____has_status_field = False
 ____errs = []
-____for fl in ("hose", "hnx", "upcom"):
+____# 2A. Tai danh muc cong khai Vietcap Listing API de doi chieu cheo ma niem yet
+____try:
+________url_vci_all = "https://trading." + "vietcap.com.vn/api/price/symbols/getAll"
+________r_vci_all = requests.get(url_vci_all, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'vietcap.com.vn', 'Referer': 'vietcap.com.vn'}, timeout=6)
+________if r_vci_all.status_code == 200:
+____________vci_items = r_vci_all.json()
+____________if isinstance(vci_items, list):
+________________for it_v in vci_items:
+____________________sym_v = str(it_v.get("symbol") or it_v.get("code") or "").upper().strip()
+____________________bd_v = str(it_v.get("board") or it_v.get("floor") or "").upper().strip()
+____________________tp_v = str(it_v.get("type") or "").upper().strip()
+____________________if sym_v and bd_v in ("HOSE", "HNX", "UPCOM"):
+________________________vci_listing_map[sym_v] = {"exchange": bd_v, "type": classify_asset_type(sym_v, tp_v)}
+____________record_api_status("SecurityMaster_Tier2_Vietcap", len(vci_listing_map) > 0, "" if len(vci_listing_map) > 0 else "Vietcap trả về 0 mã")
+________else:
+____________record_api_status("SecurityMaster_Tier2_Vietcap", False, f"HTTP {r_vci_all.status_code}")
+____except Exception as e:
+________record_api_status("SecurityMaster_Tier2_Vietcap", False, str(e)[:70])
+____# 2B. Tai SSI Exchange Master theo tung san HOSE / HNX / UPCOM
+____for fl_ssi in ("hose", "hnx", "upcom"):
 ________try:
-____________url_ssi = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{fl}"
+____________url_ssi = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{fl_ssi}"
 ____________r_s = requests.get(url_ssi, headers=headers_ssi, timeout=6)
 ____________if r_s.status_code != 200:
-________________errs.append(f"{fl.upper()}:HTTP {r_s.status_code}")
+________________errs.append(f"{fl_ssi.upper()}:HTTP {r_s.status_code}")
 ________________continue
 ____________data_s = r_s.json().get("data", [])
 ____________if not isinstance(data_s, list) or len(data_s) == 0:
-________________errs.append(f"{fl.upper()}:EMPTY")
+________________errs.append(f"{fl_ssi.upper()}:EMPTY")
 ________________continue
-____________for it in data_s:
-________________sym = str(it.get("stockSymbol") or it.get("code") or "").upper().strip()
-________________if not sym:
+____________for it_s in data_s:
+________________sym_s = str(it_s.get("stockSymbol") or it_s.get("code") or "").upper().strip()
+________________if not sym_s:
 ____________________continue
-________________st_type_raw = str(it.get("stockType") or it.get("type") or "").upper().strip()
-________________refined_type = classify_asset_type(sym, st_type_raw)
-________________raw_st_val = it.get("stockStatus") if it.get("stockStatus") is not None else it.get("tradingStatus")
+________________st_type_raw = str(it_s.get("stockType") or it_s.get("type") or "").upper().strip()
+________________refined_type = classify_asset_type(sym_s, st_type_raw)
+________________in_vci = (sym_s in vci_listing_map) and (vci_listing_map[sym_s]["exchange"] == fl_ssi.upper())
+________________raw_st_val = it_s.get("stockStatus") if it_s.get("stockStatus") is not None else it_s.get("tradingStatus")
 ________________raw_st = str(raw_st_val).upper().strip() if (raw_st_val is not None and pd.notna(raw_st_val)) else ""
 ________________if raw_st and raw_st not in ("NAN", "NONE"):
 ____________________has_status_field = True
@@ -910,27 +986,31 @@ ____________________else:
 ________________________l_stat = raw_st
 ________________________t_stat = "OFFICIAL_HALTED"
 ________________else:
-____________________l_stat = "UNVERIFIED"
+____________________# Neu thieu truong trang thai giao dich nhung khop 2 nguon SSI + Vietcap -> Chi cap VERIFIED_LISTING (l_stat=LISTED), khong suy dien ACTIVE_TRADABLE
+____________________l_stat = "LISTED" if in_vci else "UNVERIFIED"
 ____________________t_stat = "DATA_GAP_UNVERIFIED"
 ________________is_tr = (refined_type == "STOCK") and (t_stat == "ACTIVE_TRADABLE")
-________________master_map[sym] = {
-____________________"Symbol": sym,
-____________________"Exchange": fl.upper(),
+________________src_lbl = "SSI+VIETCAP_CROSS_VERIFIED" if in_vci else "SSI_EXCHANGE_MASTER"
+________________ssi_map[sym_s] = {
+____________________"Symbol": sym_s,
+____________________"Exchange": fl_ssi.upper(),
 ____________________"Asset_Type": refined_type,
 ____________________"Listing_Status": l_stat,
-____________________"Source": "SSI_EXCHANGE_MASTER",
+____________________"Source": src_lbl,
 ____________________"Last_Updated": now_ts,
 ____________________"Trading_Status": t_stat,
 ____________________"is_tradable": is_tr
 ________________}
 ________except Exception as e:
-____________errs.append(f"{fl.upper()}:{str(e)[:35]}")
+____________errs.append(f"{fl_ssi.upper()}:{str(e)[:35]}")
 ____err_str = " | ".join(errs)
-____f_map, meta = _evaluate_sm_universe_quality(master_map, "SSI_EXCHANGE_MASTER", now_ts, now_dt.timestamp(), "PARTIAL_OR_CONN_ERR" if err_str else "NONE", err_str, has_explicit_status=has_status_field)
-____record_api_status("SecurityMaster_Tier2_SSI", meta["status"] == "COMPLETE_UNIVERSE", "" if meta["status"] == "COMPLETE_UNIVERSE" else f"{meta['status']}: {meta['total']} mã | {err_str}")
+____has_cross = len(vci_listing_map) >= 800
+____src_summary = "SSI+VIETCAP_CROSS_SOURCE" if has_cross else "SSI_EXCHANGE_MASTER"
+____f_map, meta = _evaluate_sm_universe_quality(ssi_map, src_summary, now_ts, now_dt.timestamp(), "PARTIAL_OR_CONN_ERR" if err_str else "NONE", err_str, has_explicit_status=has_status_field, cross_verified=has_cross)
+____record_api_status("SecurityMaster_Tier2_CrossSource", meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"), "" if meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") else f"{meta['status']}: {meta['total']} mã (Listing xác minh: {meta['verified_listing']}) | {err_str}")
 ____return f_map, meta
 def save_sm_cache_to_github(master_map: dict, meta: dict) -> bool:
-____# Luu ban sao Security Master hop le len GitHub (Dieu kien B: Khong ghi de bang du lieu rong/loi)
+____# Luu ban sao Security Master hop le len GitHub (Khong ghi de bang du lieu rong/loi)
 ____if not master_map or len(master_map) < 500 or meta.get("status") not in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"):
 ________return False
 ____try:
@@ -952,6 +1032,9 @@ ____________"generated_at": meta.get("generated_at", ""),
 ____________"last_verified_at": meta.get("last_verified_at", ""),
 ____________"epoch": meta.get("epoch", 0),
 ____________"coverage_scope": meta.get("exchanges", {}),
+____________"stock_by_exchange": meta.get("stock_by_exchange", {}),
+____________"tradable_by_exchange": meta.get("tradable_by_exchange", {}),
+____________"allowed_scopes": meta.get("allowed_scopes", []),
 ____________"verified_stocks": meta.get("verified_stocks", 0),
 ____________"records": master_map
 ________}
@@ -968,7 +1051,7 @@ ____except Exception:
 ________return False
 @st.cache_data(ttl=1800, show_spinner=False)
 def load_sm_cache_from_github() -> tuple:
-____# Tai Persistent Cache tu GitHub va giu nguyen tuoi du lieu goc generated_at (Dieu kien B)
+____# Tai Persistent Cache tu GitHub: Giu nguyen generated_at va last_verified_at goc (08.2.4.C)
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________headers = {"Accept": "application/vnd.github.v3+json"}
@@ -986,33 +1069,25 @@ ____________return {}, None
 ________recs = doc.get("records", {})
 ________if not isinstance(recs, dict) or len(recs) < 500:
 ____________return {}, None
-________meta = {
-____________"schema_version": doc.get("schema_version"),
-____________"source": doc.get("source", "GITHUB_CACHE"),
-____________"status": doc.get("status", "PARTIAL_UNIVERSE"),
-____________"total": len(recs),
-____________"verified_stocks": int(doc.get("verified_stocks") or 0),
-____________"exchanges": doc.get("coverage_scope", {}),
-____________"missing_floors": [fl for fl in ("HOSE", "HNX", "UPCOM") if doc.get("coverage_scope", {}).get(fl, 0) < 100],
-____________"generated_at": doc.get("generated_at", "UNKNOWN"),
-____________"last_verified_at": doc.get("last_verified_at", doc.get("generated_at", "UNKNOWN")),
-____________"epoch": float(doc.get("epoch") or 0)
-________}
-________return recs, meta
+________gen_at = doc.get("generated_at", "UNKNOWN")
+________ver_at = doc.get("last_verified_at", gen_at)
+________f_map, meta = _evaluate_sm_universe_quality(recs, doc.get("source", "GITHUB_CACHE"), gen_at, float(doc.get("epoch") or 0), "NONE", "", has_explicit_status=True, cross_verified=True)
+________meta["last_verified_at"] = ver_at
+________return f_map, meta
 ____except Exception:
 ________return {}, None
 def get_bulk_security_master() -> tuple:
-____# Multi-Tier Security Master: Tang 1 (VNDirect) -> Tang 2 (SSI 5-Criteria) -> Tang 3 (GitHub/Session Cache TTL 24h) -> SAFE_MODE
+____# Multi-Tier Security Master: Tang 1 (VNDirect) -> Tang 2 (SSI+Vietcap) -> Tang 3 (Persistent Cache TTL 24h) -> SAFE_MODE
 ____CACHE_TTL_SEC = 24 * 3600
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
 ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-____# 1. Thu Tang 1: VNDirect
+____# 1. Tang 1: VNDirect
 ____t1_map, t1_meta = _fetch_tier1_vndirect_master()
 ____if t1_map and t1_meta.get("status") in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") and t1_meta.get("verified_stocks", 0) > 0:
 ________m_out = dict(t1_meta)
 ________m_out["operating_mode"] = "NORMAL"
 ________m_out["active_tier"] = "TIER_1_VNDIRECT"
-________m_out["cache_status"] = f"FRESH_API (Lưu lúc {now_ts})"
+________m_out["cache_status"] = f"FRESH_API (Xác minh lúc {now_ts})"
 ________m_out["cache_updated_at"] = now_ts
 ________if st.session_state.get("sm_persisted_epoch") != m_out["epoch"]:
 ____________if save_sm_cache_to_github(t1_map, m_out):
@@ -1020,15 +1095,15 @@ ________________st.session_state["sm_persisted_epoch"] = m_out["epoch"]
 ________st.session_state["sm_last_good_map"] = t1_map
 ________st.session_state["sm_last_good_meta"] = m_out
 ________return t1_map, m_out
-____# 2. Thu Tang 2: SSI Exchange Master (Chi dung neu dat du 5 tieu chuan xac minh)
-____t2_map, t2_meta = _fetch_tier2_ssi_secondary_master()
+____# 2. Tang 2: SSI + Vietcap Cross-Source Verification
+____t2_map, t2_meta = _fetch_tier2_cross_source_master()
 ____t1_err_txt = f"VNDirect [{t1_meta.get('error_type', 'ERR')}]: {t1_meta.get('api_error', '')}"
 ____if t2_map and t2_meta.get("status") in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") and t2_meta.get("verified_stocks", 0) > 0:
 ________m_out = dict(t2_meta)
 ________m_out["operating_mode"] = "NORMAL"
-________m_out["active_tier"] = "TIER_2_SSI_VERIFIED"
-________m_out["api_error"] = f"{t1_err_txt} -> Đã chuyển sang Tầng 2 SSI đạt chuẩn"
-________m_out["cache_status"] = f"FRESH_TIER2 (Lưu lúc {now_ts})"
+________m_out["active_tier"] = "TIER_2_CROSS_VERIFIED"
+________m_out["api_error"] = f"{t1_err_txt} -> Chuyển Tầng 2 đạt chuẩn ({m_out['scope_label']})"
+________m_out["cache_status"] = f"FRESH_TIER2 (Xác minh lúc {now_ts})"
 ________m_out["cache_updated_at"] = now_ts
 ________if st.session_state.get("sm_persisted_epoch") != m_out["epoch"]:
 ____________if save_sm_cache_to_github(t2_map, m_out):
@@ -1036,7 +1111,7 @@ ________________st.session_state["sm_persisted_epoch"] = m_out["epoch"]
 ________st.session_state["sm_last_good_map"] = t2_map
 ________st.session_state["sm_last_good_meta"] = m_out
 ________return t2_map, m_out
-____# 3. Thu Tang 3: Persistent Cache (Session -> GitHub), giu nguyen tuoi generated_at goc (Dieu kien B)
+____# 3. Tang 3: Persistent Cache (Session -> GitHub) — Tuyet doi khong lam moi last_verified_at (08.2.4.C)
 ____cached_map = st.session_state.get("sm_last_good_map")
 ____cached_meta = st.session_state.get("sm_last_good_meta")
 ____if not cached_map or not cached_meta:
@@ -1045,11 +1120,12 @@ ________if gh_map and gh_meta:
 ____________cached_map, cached_meta = gh_map, gh_meta
 ____________st.session_state["sm_last_good_map"] = gh_map
 ____________st.session_state["sm_last_good_meta"] = gh_meta
-____t2_err_txt = f"SSI [{t2_meta.get('status', 'ERR')}]: {t2_meta.get('api_error', 'Thiếu trường trạng thái/3 sàn')}"
+____t2_err_txt = f"Tier2 [{t2_meta.get('status', 'ERR')}]: {t2_meta.get('verified_listing', 0)} mã xác minh niêm yết, thiếu trường trạng thái giao dịch"
 ____combined_api_err = f"{t1_err_txt} | {t2_err_txt}"
 ____if isinstance(cached_map, dict) and len(cached_map) > 0 and isinstance(cached_meta, dict):
 ________orig_epoch = float(cached_meta.get("epoch") or 0)
 ________orig_gen_at = cached_meta.get("generated_at", "UNKNOWN")
+________orig_ver_at = cached_meta.get("last_verified_at", orig_gen_at)
 ________age_sec = max(now_dt.timestamp() - orig_epoch, 0.0) if orig_epoch > 0 else 999999.0
 ________if age_sec <= CACHE_TTL_SEC:
 ____________deg_map = {}
@@ -1061,39 +1137,47 @@ ________________deg_map[sym_k] = r_copy
 ____________deg_meta = dict(cached_meta)
 ____________deg_meta["operating_mode"] = "DEGRADED"
 ____________deg_meta["active_tier"] = "TIER_3_PERSISTENT_CACHE"
-____________deg_meta["last_verified_at"] = now_ts
-____________deg_meta["cache_status"] = f"VALID_CACHE (Dữ liệu gốc: {orig_gen_at} | Tuổi: {age_sec/3600:.1f}h <= 24h)"
+____________deg_meta["generated_at"] = orig_gen_at
+____________deg_meta["last_verified_at"] = orig_ver_at
+____________deg_meta["cache_loaded_at"] = now_ts
+____________deg_meta["cache_status"] = f"VALID_CACHE (Tạo: {orig_gen_at} | Xác minh: {orig_ver_at} | Đọc lại: {now_ts} | Tuổi: {age_sec/3600:.1f}h)"
 ____________deg_meta["cache_updated_at"] = orig_gen_at
 ____________deg_meta["api_error"] = combined_api_err
 ____________return deg_map, deg_meta
 ________else:
-____________safe_meta = dict(t1_meta)
+____________safe_meta = dict(t2_meta if t2_map else t1_meta)
 ____________safe_meta["operating_mode"] = "SAFE_MODE"
 ____________safe_meta["active_tier"] = "NONE_SAFE_MODE"
-____________safe_meta["cache_status"] = f"EXPIRED_CACHE (Gốc: {orig_gen_at} | Quá hạn {age_sec/3600:.1f}h > 24h)"
+____________safe_meta["cache_loaded_at"] = now_ts
+____________safe_meta["cache_status"] = f"EXPIRED_CACHE (Tạo: {orig_gen_at} | Quá hạn {age_sec/3600:.1f}h > 24h)"
 ____________safe_meta["cache_updated_at"] = orig_gen_at
 ____________safe_meta["api_error"] = combined_api_err
 ____________return {}, safe_meta
-____safe_meta = dict(t1_meta)
+____# 4. SAFE MODE: Khong co nguon VERIFIED_TRADING hop le (Giu thong tin VERIFIED_LISTING tu Tier 2 neu co de tra cuu tham khao)
+____safe_base_map = t2_map if isinstance(t2_map, dict) else {}
+____safe_meta = dict(t2_meta if t2_map else t1_meta)
 ____safe_meta["operating_mode"] = "SAFE_MODE"
-____safe_meta["active_tier"] = "NONE_SAFE_MODE"
-____safe_meta["cache_status"] = "NO_CACHE (Chưa có bản lưu đệm hợp lệ)"
+____safe_meta["active_tier"] = "TIER_2_LISTING_ONLY" if safe_base_map else "NONE_SAFE_MODE"
+____safe_meta["cache_loaded_at"] = now_ts
+____safe_meta["cache_status"] = "NO_CACHE (Chưa có bản lưu đệm VERIFIED_TRADING hợp lệ)"
 ____safe_meta["cache_updated_at"] = "N/A"
 ____safe_meta["api_error"] = combined_api_err
-____return {}, safe_meta
+____return safe_base_map, safe_meta
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_security_master(symbol: str) -> dict:
-____# Security Master 6 truong chuan + tach bach 4 nguyen nhan thieu du lieu (UNVERIFIED_LISTING / MISSING_TRADING_STATUS / SM_UNREACHABLE / MISSING_PRICE_DATA)
+____# Security Master 6 truong chuan + 5 truong truy xuat xac minh (08.2.1)
 ____sym = symbol.upper().strip()
 ____bulk_map, bulk_meta = get_bulk_security_master()
 ____op_mode = bulk_meta.get("operating_mode", "SAFE_MODE") if isinstance(bulk_meta, dict) else "SAFE_MODE"
 ____u_stat = bulk_meta.get("status", "EMPTY") if isinstance(bulk_meta, dict) else "EMPTY"
 ____if sym in bulk_map:
 ________rec = dict(bulk_map[sym])
-________if rec.get("Listing_Status") == "UNVERIFIED":
+________if rec.get("is_tradable"):
+____________rec["Gap_Reason"] = "NONE"
+________elif rec.get("Verification_Level") == "VERIFIED_LISTING":
 ____________rec["Gap_Reason"] = "MISSING_TRADING_STATUS"
 ________else:
-____________rec["Gap_Reason"] = "NONE"
+____________rec["Gap_Reason"] = "SM_UNREACHABLE" if op_mode == "SAFE_MODE" else "MISSING_TRADING_STATUS"
 ________return rec
 ____now_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
 ____if op_mode == "NORMAL" and u_stat == "COMPLETE_UNIVERSE":
@@ -1113,6 +1197,11 @@ ________"Source": "STATIC_PARTIAL_FALLBACK",
 ________"Last_Updated": now_ts,
 ________"Trading_Status": "DATA_GAP_UNVERIFIED",
 ________"Gap_Reason": gap_reason,
+________"Verification_Source": "STATIC_PARTIAL_FALLBACK",
+________"Verification_Timestamp": now_ts,
+________"Verification_Level": "PARTIAL_VERIFICATION",
+________"Verification_Evidence": "Not found in verified exchange master",
+________"Verification_Confidence": "LOW",
 ________"is_tradable": False
 ____}
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -2584,10 +2673,13 @@ ____cost_pct = float(simulation_input.get("roundtrip_cost_pct", ROUNDTRIP_COST_P
 ____sm_tradable = bool(simulation_input.get("sm_tradable", True))
 ____sm_trading_st = str(simulation_input.get("sm_trading_status", "ACTIVE_TRADABLE"))
 ____sm_gap_reason = str(simulation_input.get("sm_gap_reason", "NONE"))
+____sm_scope_allowed = bool(simulation_input.get("sm_scope_allowed", True))
 ____rejections, risk_flags = [], []
 ____if not sm_tradable:
 ________gap_note = f" | Nguyên nhân: {sm_gap_reason}" if sm_gap_reason and sm_gap_reason != "NONE" else ""
 ________rejections.append(f"Security Master chưa xác minh điều kiện giao dịch ({sm_trading_st}{gap_note})")
+____elif not sm_scope_allowed:
+________rejections.append("Phạm vi sàn của mã chưa được Security Master xác minh đủ điều kiện Top Picks (Scope Permission)")
 ____# Buoc 1 & 2: Kiem tra chat luong & tuoi du lieu
 ____if d_stat in ["DATA_UNAVAILABLE", "UNTRUSTED"]:
 ________rejections.append("Dữ liệu lịch sử không đáng tin cậy (DATA_UNAVAILABLE)")
@@ -2976,8 +3068,8 @@ ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
 ____________"Mom_Quality": mom_quality, "Mom_Flag": mom_flag,
 ____________"Win_Streak": win_streak, "Streak_Gain": streak_gain, "Streak_Range": streak_range, "Chuỗi tăng": streak_lbl,
-____________"SM_Tradable": bool(sm_m.get("is_tradable", False)), "SM_Trading_Status": sm_m.get("Trading_Status", "DATA_GAP_UNVERIFIED"), "SM_Gap_Reason": sm_m.get("Gap_Reason", "NONE"), "SM_Source": sm_m.get("Source", "STATIC_PARTIAL_FALLBACK"),
-____________"Xác minh SM": "✅ ACTIVE_TRADABLE" if sm_m.get("is_tradable", False) else f"⚠️ {sm_m.get('Trading_Status', 'UNVERIFIED')} ({sm_m.get('Gap_Reason', 'UNVERIFIED')})",
+____________"SM_Tradable": bool(sm_m.get("is_tradable", False)), "SM_Trading_Status": sm_m.get("Trading_Status", "DATA_GAP_UNVERIFIED"), "SM_Gap_Reason": sm_m.get("Gap_Reason", "NONE"), "SM_Source": sm_m.get("Source", "STATIC_PARTIAL_FALLBACK"), "SM_Verification_Level": sm_m.get("Verification_Level", "PARTIAL_VERIFICATION"),
+____________"Xác minh SM": f"✅ {sm_m.get('Verification_Level', 'VERIFIED_TRADING')}" if sm_m.get("is_tradable", False) else f"⚠️ {sm_m.get('Verification_Level', 'PARTIAL_VERIFICATION')} ({sm_m.get('Gap_Reason', 'UNVERIFIED')})",
 ____________"Data_Status": chk_m["status"], "Data_Score": chk_m.get("data_score", 0), "Data_Timestamp": str(df_ma['time'].iloc[-1]),
 ____________"AI_Status_T2": ai_res.get("status2", "DISABLED"), "AI_Status_T3": ai_res.get("status3", "DISABLED"), "AI_Status_T10": ai_res.get("status10", "DISABLED"),
 ____________"Alpha (100đ)": sig["alpha_score"], "Score_Short": sig["score_short"], "Score_Swing": sig["score_swing"],
@@ -3150,28 +3242,63 @@ ________with st.spinner(f"Đang phân tích chuyên sâu mã {symbol}..."):
 ____________analyze_one_stock(symbol, days_history, nav_von, risk_pct, iboard_data=iboard_dict)
 with tab2:
 ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 5 Cổ Phiếu Đáng Đầu Tư Nhất Hôm Nay")
-____sm_preview_map, sm_preview_meta = get_bulk_security_master()
-____op_mode_now = sm_preview_meta.get("operating_mode", "SAFE_MODE") if isinstance(sm_preview_meta, dict) else "SAFE_MODE"
-____active_tier_now = sm_preview_meta.get("active_tier", "NONE_SAFE_MODE") if isinstance(sm_preview_meta, dict) else "NONE_SAFE_MODE"
-____ssi_m = st.session_state.get("ssi_meta", {"source": "NONE", "last_updated": "N/A", "freshness_code": "DATA_UNAVAILABLE", "freshness": "DATA_UNAVAILABLE", "is_fresh": False})
-____scan_df_prev = pd.DataFrame(st.session_state["scan_kq"]) if st.session_state.get("scan_kq") else pd.DataFrame()
-____unverified_cnt_disp = f"{int((~scan_df_prev['SM_Tradable']).sum())} mã trong lần quét cuối" if (not scan_df_prev.empty and "SM_Tradable" in scan_df_prev.columns) else ("Toàn bộ (Hệ thống lỗi SM_UNREACHABLE)" if op_mode_now == "SAFE_MODE" else "0 mã (Chờ quét)")
-____verified_cnt_disp = f"{sm_preview_meta.get('verified_stocks', 0):,} cổ phiếu ({sm_preview_meta.get('status', 'EMPTY')} | Nguồn: {sm_preview_meta.get('source', 'N/A')})"
-____if sm_preview_meta.get("missing_floors"):
-________verified_cnt_disp += f" — Thiếu sàn: {', '.join(sm_preview_meta['missing_floors'])}"
-____sm_api_disp = f"🟢 Hoạt động ({active_tier_now})" if op_mode_now == "NORMAL" else f"🔴 Lỗi API ({sm_preview_meta.get('api_error', 'SM_UNREACHABLE')})"
-____status_board_rows = [
-________{"Chỉ tiêu Giám sát": "1. Chế độ Vận hành Hệ thống", "Trạng thái & Giá trị Thực tế": f"{'🟢 NORMAL' if op_mode_now == 'NORMAL' else ('🟡 DEGRADED (Dùng Cache)' if op_mode_now == 'DEGRADED' else '🟠 SAFE MODE (Khóa Top Picks)')}"},
-________{"Chỉ tiêu Giám sát": "2. Bảng điện SSI iBoard / Realtime", "Trạng thái & Giá trị Thực tế": f"{'🟢 Đang hoạt động' if len(iboard_dict) > 0 else '🔴 Không hoạt động'} ({len(iboard_dict)} mã | Nguồn: {ssi_m.get('source', 'N/A')})"},
-________{"Chỉ tiêu Giám sát": "3. Thời điểm & Độ mới SSI (Trading Calendar)", "Trạng thái & Giá trị Thực tế": f"{ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')}"},
-________{"Chỉ tiêu Giám sát": "4. Multi-Tier Security Master (Tầng 1 & 2)", "Trạng thái & Giá trị Thực tế": sm_api_disp},
-________{"Chỉ tiêu Giám sát": "5. Persistent Cache (GitHub / Session TTL 24h)", "Trạng thái & Giá trị Thực tế": f"{sm_preview_meta.get('cache_status', 'NO_CACHE')}"},
-________{"Chỉ tiêu Giám sát": "6. Danh mục Đã Xác Minh (ACTIVE_TRADABLE)", "Trạng thái & Giá trị Thực tế": verified_cnt_disp},
-________{"Chỉ tiêu Giám sát": "7. Mã Chưa Xác Minh / Lỗi Hệ Thống", "Trạng thái & Giá trị Thực tế": unverified_cnt_disp},
-________{"Chỉ tiêu Giám sát": "8. Quyền Phân tích Định lượng (Bảng dưới)", "Trạng thái & Giá trị Thực tế": "✅ CHO PHÉP (Phân tích tham khảo nếu đủ nến OHLCV)"},
-________{"Chỉ tiêu Giám sát": "9. Quyền Mở Top Picks (Hàng 1, 2, 3)", "Trạng thái & Giá trị Thực tế": "✅ MỞ CHO MÃ XÁC MINH" if op_mode_now in ("NORMAL", "DEGRADED") else "⛔ KHÓA TOÀN BỘ (Do thiếu Security Master hợp lệ)"}
-____]
-____with st.expander(f"📡 TRẠNG THÁI NGUỒN DỮ LIỆU & CHẾ ĐỘ VẬN HÀNH: [{op_mode_now}] | SSI: {ssi_m.get('freshness_code', 'N/A')} ({ssi_m.get('last_updated', 'N/A')})", expanded=(op_mode_now != "NORMAL")):
+____sm_preview_map, sm_preview_meta = get_bulk_security_master() 
+____op_mode_now = sm_preview_meta.get("operating_mode", "SAFE_MODE") if isinstance(sm_preview_meta, dict) else "SAFE_MODE" 
+____active_tier_now = sm_preview_meta.get("active_tier", "NONE_SAFE_MODE") if isinstance(sm_preview_meta, dict) else "NONE_SAFE_MODE" 
+____allowed_scopes_now = sm_preview_meta.get("allowed_scopes", []) if isinstance(sm_preview_meta, dict) else [] 
+____scope_lbl_now = sm_preview_meta.get("scope_label", "NONE") if isinstance(sm_preview_meta, dict) else "NONE" 
+____umc_ex_now = sm_preview_meta.get("umc_by_exchange", {}) if isinstance(sm_preview_meta, dict) else {} 
+____umc_tot_now = float(sm_preview_meta.get("umc_total_pct", 0.0)) if isinstance(sm_preview_meta, dict) else 0.0 
+____ssi_m = st.session_state.get("ssi_meta", {"source": "NONE", "last_updated": "N/A", "freshness_code": "DATA_UNAVAILABLE", "freshness": "DATA_UNAVAILABLE", "is_fresh": False}) 
+____scan_meta_prev = st.session_state.get("scan_meta") 
+____scan_df_prev = pd.DataFrame(st.session_state["scan_kq"]) if st.session_state.get("scan_kq") else pd.DataFrame() 
+____sec_cov_disp = f"{scan_meta_prev['cov_pct']}% ({scan_meta_prev['ok']}/{scan_meta_prev['total']} mã)" if isinstance(scan_meta_prev, dict) else "Chưa chạy quét" 
+____unverified_cnt_disp = f"{int((~scan_df_prev['SM_Tradable']).sum())} mã trong lần quét cuối" if (not scan_df_prev.empty and "SM_Tradable" in scan_df_prev.columns) else (f"Niêm yết xác minh: {sm_preview_meta.get('verified_listing', 0)} mã | Thiếu trạng thái giao dịch" if sm_preview_meta.get("verified_listing", 0) > 0 else "Toàn bộ (SM_UNREACHABLE)") 
+____verified_cnt_disp = f"{sm_preview_meta.get('verified_stocks', 0):,} CP VERIFIED_TRADING ({sm_preview_meta.get('status', 'EMPTY')} | UMC: {umc_tot_now:.1f}%)" 
+____sm_api_disp = f"🟢 Hoạt động ({active_tier_now})" if op_mode_now == "NORMAL" else f"🔴 Chưa đạt chuẩn giao dịch ({sm_preview_meta.get('api_error', 'SM_UNREACHABLE')})" 
+____status_board_rows = [ 
+________{"Chỉ tiêu Giám sát": "1. Chế độ Vận hành & Phạm vi Cấp phép", "Trạng thái & Giá trị Thực tế": f"{'🟢 NORMAL' if op_mode_now == 'NORMAL' else ('🟡 DEGRADED (Cache)' if op_mode_now == 'DEGRADED' else '🟠 SAFE MODE')} | Phạm vi Top Picks: {scope_lbl_now}"}, 
+________{"Chỉ tiêu Giám sát": "2. Bảng điện SSI iBoard / Realtime", "Trạng thái & Giá trị Thực tế": f"{'🟢 Đang hoạt động' if len(iboard_dict) > 0 else '🔴 Không hoạt động'} ({len(iboard_dict)} mã | Nguồn: {ssi_m.get('source', 'N/A')})"}, 
+________{"Chỉ tiêu Giám sát": "3. Thời điểm & Độ mới SSI (Trading Calendar)", "Trạng thái & Giá trị Thực tế": f"{ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')}"}, 
+________{"Chỉ tiêu Giám sát": "4. Multi-Tier Security Master (Tầng 1 & 2)", "Trạng thái & Giá trị Thực tế": sm_api_disp}, 
+________{"Chỉ tiêu Giám sát": "5. Cache Timestamps (Gốc / Xác minh / Nạp)", "Trạng thái & Giá trị Thực tế": f"Tạo: {sm_preview_meta.get('generated_at', 'N/A')} | Xác minh: {sm_preview_meta.get('last_verified_at', 'N/A')} | Nạp: {sm_preview_meta.get('cache_loaded_at') or 'LIVE'}"}, 
+________{"Chỉ tiêu Giám sát": "6. Universe Master Coverage (UMC)", "Trạng thái & Giá trị Thực tế": verified_cnt_disp}, 
+________{"Chỉ tiêu Giám sát": "7. Scan Execution Coverage (SEC)", "Trạng thái & Giá trị Thực tế": sec_cov_disp}, 
+________{"Chỉ tiêu Giám sát": "8. Mã Chưa Xác Minh / Thiếu Trạng Thái", "Trạng thái & Giá trị Thực tế": unverified_cnt_disp}, 
+________{"Chỉ tiêu Giám sát": "9. Quyền Phân tích & Quyền Top Picks", "Trạng thái & Giá trị Thực tế": f"Phân tích tham khảo: ✅ CHO PHÉP | Top Picks: {'✅ MỞ (' + scope_lbl_now + ')' if allowed_scopes_now else '⛔ KHÓA TOÀN BỘ'}"} 
+____] 
+____with st.expander(f"📊 MARKET COVERAGE & DATA INTEGRITY MONITOR: [{op_mode_now}] | UMC: {umc_tot_now:.1f}% | SEC: {sec_cov_disp} | Scope: {scope_lbl_now}", expanded=True): 
+________mc_col1, mc_col2, mc_col3, mc_col4 = st.columns(4) 
+________mc_col1.metric("Universe Master Coverage", f"{umc_tot_now:.1f}%", f"{sm_preview_meta.get('status', 'EMPTY')} ({sm_preview_meta.get('verified_stocks', 0):,} CP)", delta_color="off") 
+________mc_col2.metric("Scan Execution Coverage", f"{scan_meta_prev['cov_pct']}%" if isinstance(scan_meta_prev, dict) else "N/A", f"{scan_meta_prev['ok']}/{scan_meta_prev['total']} mã có nến" if isinstance(scan_meta_prev, dict) else "Chưa quét", delta_color="off") 
+________mc_col3.metric("Data Freshness (SSI)", ssi_m.get("freshness_code", "DATA_UNAVAILABLE"), str(ssi_m.get("last_updated", "N/A")), delta_color="off") 
+________mc_col4.metric("Top Picks Scope Permission", scope_lbl_now, f"Chế độ: {op_mode_now}", delta_color="off") 
+________if umc_ex_now: 
+____________ex_cov_rows = [] 
+____________for fl_k in ("HOSE", "HNX", "UPCOM"): 
+________________d_fl = umc_ex_now.get(fl_k, {"expected": 0, "listed": 0, "verified_tradable": 0, "umc_pct": 0.0}) 
+________________sc_ok_fl = int((scan_df_prev["Sàn"] == fl_k).sum()) if (not scan_df_prev.empty and "Sàn" in scan_df_prev.columns) else 0 
+________________ex_cov_rows.append({ 
+____________________"Sàn": fl_k, 
+____________________"Expected Symbols": d_fl["expected"], 
+____________________"Verified Listing": d_fl["listed"], 
+____________________"Verified Tradable": d_fl["verified_tradable"], 
+____________________"Universe Master Coverage (UMC)": f"{d_fl['umc_pct']:.1f}%", 
+____________________"Scanned Valid OHLCV": sc_ok_fl, 
+____________________"Quyền Top Picks Sàn": "✅ MỞ" if fl_k in allowed_scopes_now else "⛔ KHÓA" 
+________________}) 
+____________st.dataframe(pd.DataFrame(ex_cov_rows), use_container_width=True, hide_index=True) 
+________integrity_alerts = [] 
+________if not allowed_scopes_now: 
+____________integrity_alerts.append("🔴 **HIGH:** Không có sàn nào đạt chuẩn `VERIFIED_TRADING` — Khóa toàn bộ Top Picks (SAFE MODE).") 
+________elif len(allowed_scopes_now) < 3: 
+____________integrity_alerts.append(f"🟠 **MEDIUM:** Phạm vi xác minh mới đạt `{scope_lbl_now}` — Chỉ mở Top Picks trong phạm vi này, khóa các sàn còn lại.") 
+________if isinstance(scan_meta_prev, dict) and scan_meta_prev.get("cov_pct", 100.0) < 85.0: 
+____________integrity_alerts.append(f"🟡 **MEDIUM:** Scan Execution Coverage đạt {scan_meta_prev['cov_pct']}% ({scan_meta_prev['skip']} mã thiếu nến/thanh khoản, {scan_meta_prev['err']} mã lỗi API).") 
+________if ssi_m.get("freshness_code") not in ("REALTIME", "LAST_SESSION_DATA"): 
+____________integrity_alerts.append(f"🟡 **MEDIUM:** Độ mới dữ liệu bảng điện ở trạng thái `{ssi_m.get('freshness_code', 'DATA_UNAVAILABLE')}`.") 
+________for al_txt in integrity_alerts: 
+____________st.markdown(al_txt) 
 ________st.dataframe(pd.DataFrame(status_board_rows), use_container_width=True, hide_index=True)
 ____cf1, cf2, cf3 = st.columns((2, 1.5, 1.5))
 ____nhom_chon = cf1.selectbox("Chọn nhóm cổ phiếu:", list(DANH_MUC_NHOM.keys()))

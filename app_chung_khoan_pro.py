@@ -4024,8 +4024,9 @@ ________c_lo_t = fc4.number_input("Cắt lỗ (0=Tự tính):", min_value=0, val
 ________c_loi_t = fc5.number_input("Chốt lời (0=Tự tính):", min_value=0, value=0, step=50)
 ________ghi_chu = fc6.text_input("Ghi chú:", value="Điểm mua chuẩn R:R >= 1.5")
 ________sub_luu = fc6.form_submit_button("➕ Khớp lệnh Paper Trade", type="primary")
-____if sub_luu and ma_luu:
-________info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict, market_regime=vn_compass["status"])
+____if sub_luu and ma_luu: 
+________raw_info_ma = scan_single_stock(ma_luu, min_liq_bil=0.0, iboard_data=iboard_dict, market_regime=vn_compass["status"]) 
+________info_ma = raw_info_ma if (isinstance(raw_info_ma, dict) and raw_info_ma.get("__sec_bucket__") == "Valid_OHLCV_Symbols") else None 
 ________now_str = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d')
 ________now_ts_ev = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M')
 ________if info_ma or g_vao_t > 0:

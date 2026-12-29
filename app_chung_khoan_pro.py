@@ -80,7 +80,7 @@ ________________GLOBAL_SYS_WARNINGS.append(warn_msg)
 ____except Exception:
 ________pass
 import base64, io
-JOURNAL_GH_REPO = "dinhvulong86/ai-chung-khoan-vn"
+JOURNAL_GH_REPO = "dinhvulong86/ai-stock-data-private"
 JOURNAL_GH_FILE = "nhat_ky_giao_dich.csv"
 def load_journal_from_github() -> tuple:
 ____try:
@@ -448,7 +448,7 @@ ________gh_tok_m = st.secrets.get("GITHUB_TOKEN", "")
 ________hdr_meta = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/vnd.github.v3+json'}
 ________if gh_tok_m:
 ____________hdr_meta['Authorization'] = f"token {gh_tok_m}"
-________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
+________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-stock-data-private/commits?path=realtime_ssi.csv&page=1&per_page=1"
 ________r_m = http_request_with_retry("GET", meta_url, max_retries=1, headers=hdr_meta, timeout=5)
 ________if r_m is not None and r_m.status_code == 200:
 ____________meta_res = r_m.json()
@@ -464,7 +464,7 @@ ________gh_tok = st.secrets.get("GITHUB_TOKEN", "")
 ________hdr_gh = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/vnd.github.v3+json'}
 ________if gh_tok:
 ____________hdr_gh['Authorization'] = f"token {gh_tok}"
-________url_gh = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/contents/realtime_ssi.csv"
+________url_gh = "https://api." + "github.com" + "/repos/dinhvulong86/ai-stock-data-private/contents/realtime_ssi.csv"
 ________r_csv = http_request_with_retry("GET", url_gh, max_retries=2, headers=hdr_gh, timeout=6)
 ________if r_csv is None or r_csv.status_code != 200:
 ____________code_e = r_csv.status_code if r_csv is not None else "CONN_ERR"

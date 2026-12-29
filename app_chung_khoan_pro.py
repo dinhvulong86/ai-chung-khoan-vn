@@ -3664,7 +3664,7 @@ ________cov_pct = round((sec_counts["Valid_OHLCV_Symbols"] / elig_total) * 100.0
 ________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | SEC: {sec_counts['Valid_OHLCV_Symbols']}/{elig_total} mã ({cov_pct}%) | Loại NT: {sec_counts['Excluded_Non_Tradable']} | Thiếu nến: {sec_counts['Insufficient_Bars']} | API Err: {sec_counts['API_Error']} | Pipeline Err: {sec_counts['Analysis_Pipeline_Error']}")
 ________now_scan_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M:%S')
 ________st.session_state.scan_kq = kq
-_______st.session_state.scan_id = f"SCAN{now_scan_ts.replace('-', '').replace(' ', '').replace(':', '')}"
+________st.session_state.scan_id = f"SCAN_{now_scan_ts.replace('-', '').replace(' ', '_').replace(':', '')}"
 ________st.session_state.scan_scope_name = nhom_chon
 ________st.session_state.scan_meta = {
 ____________"total": tong,

@@ -444,8 +444,12 @@ ____now_vn = (datetime.now(timezone.utc) + timedelta(hours=7)).replace(tzinfo=No
 ____commit_dt_vn = None
 ____commit_time_str = "N/A"
 ____try:
+________gh_tok_m = st.secrets.get("GITHUB_TOKEN", "")
+________hdr_meta = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/vnd.github.v3+json'}
+________if gh_tok_m:
+____________hdr_meta['Authorization'] = f"token {gh_tok_m}"
 ________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
-________r_m = http_request_with_retry("GET", meta_url, max_retries=1, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5)
+________r_m = http_request_with_retry("GET", meta_url, max_retries=1, headers=hdr_meta, timeout=5)
 ________if r_m is not None and r_m.status_code == 200:
 ____________meta_res = r_m.json()
 ____________if isinstance(meta_res, list) and len(meta_res) > 0:
@@ -547,9 +551,10 @@ ____errs = []
 ____for fl_s in ("hose", "hnx", "upcom"):
 ________try:
 ____________url_s = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{fl_s}"
-____________r_s = requests.get(url_s, headers=headers_ssi, timeout=5)
-____________if r_s.status_code != 200:
-________________errs.append(f"{fl_s.upper()}:HTTP {r_s.status_code}")
+____________r_s = http_request_with_retry("GET", url_s, max_retries=1, headers=headers_ssi, timeout=5)
+____________if r_s is None or r_s.status_code != 200:
+________________errs.append(f"{fl_s.upper()}:HTTP {r_s.status_code if r_s is not None else 'CONN_ERR'}")
+________________time.sleep(random.uniform(0.6, 1.2))
 ________________continue
 ____________for it_s in r_s.json().get("data", []):
 ________________sym_s = str(it_s.get("stockSymbol") or it_s.get("code") or "").strip().upper()
@@ -2458,7 +2463,8 @@ ____________________ _route_candidate(sym, val + nn_abs)
 ____if (len(hose_pool) + len(hnx_pool) + len(upcom_pool)) < 60:
 ________try:
 ____________url = "https://apipubaws." + "tcbs.com.vn/stock-insight/v1/stock/second-tc-price"
-____________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+____________r_dyn = http_request_with_retry("GET", url, max_retries=1, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
+____________res = r_dyn.json() if (r_dyn is not None and r_dyn.status_code == 200) else {}
 ____________for it in res.get("data", []):
 ________________t = str(it.get("ticker", "")).strip().upper()
 ________________if classify_asset_type(t) != "STOCK":
@@ -3637,7 +3643,7 @@ ________t0_scan = time.time()
 ________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), list(), len(ds_quet), 0
 ________sec_counts = {"Valid_OHLCV_Symbols": 0, "Excluded_Non_Tradable": 0, "Insufficient_Bars": 0, "API_Error": 0, "Analysis_Pipeline_Error": 0}
 ________scan_errs = list()
-________with ThreadPoolExecutor(max_workers=6) as ex:
+________with ThreadPoolExecutor(max_workers=3) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"]), ROUNDTRIP_COST_PCT): ma for ma in ds_quet}
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")

@@ -4070,7 +4070,8 @@ with tab2:
         placeholder="Mặc định: Hiện TẤT CẢ (Bấm để tích chọn...)"
     )
     cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
-    min_liq_bil = 0.0  # V10.0.8-C6: không dùng ngưỡng thanh khoản cố định để loại mã\n    cs1.caption("💧 Thanh khoản được chấm chất lượng và rủi ro thực thi; không còn ngưỡng loại cứng.")
+    min_liq_bil = 0.0  # V10.0.8-C6: không dùng ngưỡng thanh khoản cố định để loại mã
+    cs1.caption("💧 Thanh khoản được chấm chất lượng và rủi ro thực thi; không còn ngưỡng loại cứng.")
     nav_tab2 = cs2.number_input("💼 Vốn NAV đi lệnh (VNĐ):", min_value=1000000, value=10000000, step=1000000, format="%d")
     only_good_bt = cs3.checkbox("🛡️ Chỉ giữ mã có Lịch sử Sóng tốt", value=False)
     if st.button("⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay", type="primary"):

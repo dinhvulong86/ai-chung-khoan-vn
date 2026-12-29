@@ -1501,7 +1501,8 @@ ____if sm_info["Asset_Type"] != "STOCK":
 ________return res
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/tcanalysis/v1/finance/{sym}/financialratio?yearly=0&isAll=false"
-________data = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5).json()
+________r_f = http_request_with_retry("GET", url, max_retries=1, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5)
+________data = r_f.json() if (r_f is not None and r_f.status_code == 200) else list()
 ________if isinstance(data, list) and len(data) > 0:
 ____________latest = data[0]
 ____________if latest.get("roe") is not None: res["roe"] = round(float(latest["roe"]) * 100, 1)
@@ -1521,8 +1522,9 @@ def get_foreign_flow_api(symbol: str) -> float:
 ____sym = symbol.upper().strip()
 ____try:
 ________url = "https://apipubaws." + f"tcbs.com.vn/stock-insight/v1/intraday/{sym}/investor/his/paging?page=0&size=5&headIndex=-1"
-________res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4).json()
-________items = res.get("data", [])
+________r_ff = http_request_with_retry("GET", url, max_retries=1, headers={'User-Agent': 'Mozilla/5.0'}, timeout=4)
+________res = r_ff.json() if (r_ff is not None and r_ff.status_code == 200) else {}
+________items = res.get("data", list())
 ________if items and isinstance(items, list):
 ____________buy_v = float(items[0].get("foreignBuyVolume") or 0)
 ____________sell_v = float(items[0].get("foreignSellVolume") or 0)
@@ -3110,7 +3112,9 @@ ____a3 = round(float(analogs['Ret_3D_Net'].mean()), 2)
 ____w10 = round(float((analogs['Ret_10D_Net'] > 0).mean() * 100.0), 1)
 ____a10 = round(float(analogs['Ret_10D_Net'].mean()), 2)
 ____return {"rows": rows, "win_3d": w3, "avg_3d": a3, "win_10d": w10, "avg_10d": a10, "count": len(analogs)}
-def analyze_one_stock(symbol: str, days_history: int, nav_von: float, risk_pct: float, iboard_data: dict = None):
+def analyze_one_stock(symbol: str, days_history: int, nav_von: float, risk_pct: float, iboard_data: dict = None, macro_info: dict = None):
+____if macro_info is None:
+________macro_info = get_global_macro_regime()
 ____sm_chk = get_security_master(symbol)
 ____if sm_chk["Asset_Type"] != "STOCK" or sm_chk["Exchange"] == "UNKNOWN" or sm_chk["Trading_Status"] in ("OFFICIAL_HALTED", "HALTED_OR_DELISTED"):
 ________st.error(f"⛔ Từ chối phân tích {symbol}: Loại `{sm_chk['Asset_Type']}` | Sàn `{sm_chk['Exchange']}` | Niêm yết `{sm_chk['Listing_Status']}` | Giao dịch `{sm_chk['Trading_Status']}` (Nguồn: `{sm_chk['Source']}` | Cập nhật: `{sm_chk['Last_Updated']}`).")
@@ -3221,10 +3225,10 @@ ____analog_res = find_historical_analogs(df_clean, exchange=exchange, top_k=8, r
 ____if analog_res["count"] > 0:
 ________with st.expander(f"🕰️ LỊCH SỬ {analog_res['count']} LẦN XUẤT HIỆN TÍN HIỆU TƯƠNG TỰ TRÊN MÃ {symbol} — T+3 Thắng: {analog_res['win_3d']}% (TB {analog_res['avg_3d']:+.2f}%) | T+10 Thắng: {analog_res['win_10d']}% (TB {analog_res['avg_10d']:+.2f}%)", expanded=True):
 ____________st.dataframe(pd.DataFrame(analog_res["rows"]), use_container_width=True, hide_index=True)
-____if news_info["status"] == "BAD":
+____if news_info["status"] == "NEWS_BAD":
 ________st.error(f"🚨 CẢNH BÁO TIN XẤU DOANH NGHIỆP ({symbol}): Phát hiện tin tức bất lợi trong 5 ngày qua — Tự động khóa điểm mua mới!")
 ____if news_info["headlines"]:
-________with st.expander(f"📰 Tin tức mới nhất liên quan đến {symbol} ({len(news_info['headlines'])} tin)", expanded=(news_info["status"] == "BAD")):
+________with st.expander(f"📰 Tin tức mới nhất liên quan đến {symbol} ({len(news_info['headlines'])} tin)", expanded=(news_info["status"] == "NEWS_BAD")):
 ____________for hl in news_info["headlines"]:
 ________________st.write(hl)
 ____st.markdown("#### 🎯 Kế hoạch giao dịch, Bước giá chuẩn KRX & Phân bổ vốn (Position Sizing):")
@@ -3265,19 +3269,25 @@ ____st.plotly_chart(fig, use_container_width=True)
 def quick_ai_next_session(df_clean: pd.DataFrame, exchange: str = "HOSE", roundtrip_cost_pct: float = 0.60) -> dict:
 ____return predict_global_ai_probs(df_clean, exchange=exchange, roundtrip_cost_pct=roundtrip_cost_pct)
 def scan_single_stock(ma: str, min_liq_bil: float = 10.0, iboard_data: dict = None, market_regime: str = "BULL", roundtrip_cost_pct: float = 0.60):
+____ohlcv_ready = False
 ____try:
 ________sm_m = get_security_master(ma)
 ________if sm_m.get("Asset_Type") != "STOCK" or sm_m.get("Trading_Status") in ("OFFICIAL_HALTED", "HALTED_OR_DELISTED"):
-____________return None
+____________return {"__sec_bucket__": "Excluded_Non_Tradable", "__sym__": ma, "__reason__": f"{sm_m.get('Asset_Type')}/{sm_m.get('Trading_Status')}"}
 ________chk_m = get_stock_data_checked(ma, days=400, min_bars=60)
 ________df_ma = chk_m["df"]
-________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 60: return None
+________if df_ma.empty:
+____________return {"__sec_bucket__": "API_Error", "__sym__": ma, "__reason__": chk_m.get("reason", "EMPTY_DATA")}
+________if chk_m["status"] in ["DATA_UNAVAILABLE", "UNTRUSTED"] or len(df_ma) < 60:
+____________return {"__sec_bucket__": "Insufficient_Bars", "__sym__": ma, "__reason__": chk_m.get("reason", f"bars={len(df_ma)}<60")}
 ________if int((df_ma['volume'].tail(5) <= 0).sum()) >= 3:
 ____________sm_m["Trading_Status"] = "ILLIQUID_ZERO_VOL"
 ____________sm_m["is_tradable"] = False
 ________df_ma, rt_info = merge_realtime_iboard(df_ma, ma, iboard_data)
 ________df_ma = add_technical_indicators(df_ma).dropna()
-________if len(df_ma) < 45: return None
+________if len(df_ma) < 45:
+____________return {"__sec_bucket__": "Insufficient_Bars", "__sym__": ma, "__reason__": f"valid_indicator_bars={len(df_ma)}<45"}
+________ohlcv_ready = True
 ________fund_info = get_fundamental_ratios(ma)
 ________exchange = fund_info["exchange"]
 ________capm = calculate_capm_metrics(df_ma, exchange=exchange, symbol=ma)
@@ -3340,6 +3350,7 @@ ____________mom_quality = round(0.25 * s_cpos + 0.25 * s_cmf + 0.25 * s_rs5 + 0.
 ____________mom_flag = "OK"
 ________sepa_vcp_lbl = ("✅ SEPA" + ("+VCP" if sig["is_vcp"] else "")) if sig["is_sepa_stage2"] else ("🎯 VCP" if sig["is_vcp"] else ("⚓ TẠO NỀN ĐÁY" if sig.get("is_bottom_base") else "➖ Chưa"))
 ________return {
+____________"__sec_bucket__": "Valid_OHLCV_Symbols",
 ____________"Mã CP": ma, "Ngành": get_stock_sector(ma), "Sàn": exchange,
 ____________"Ret_2D": ret_2d, "Biến động 2P": f"{ret_2d:+.2f}%",
 ____________"Mom_Quality": mom_quality, "Mom_Flag": mom_flag,
@@ -3366,7 +3377,8 @@ ____________"Avg_Hold": bt["avg_hold_days"], "ATR_Val": round(float(last['ATR'])
 ____________"Điểm Số": int(sig['buy_score']), "Khuyến nghị": sig["trang_thai"], "Phân tích & Lý do chi tiết": sig["ly_do"]
 ________}
 ____except Exception as e:
-________return {"__err__": f"{ma}: {type(e).__name__} - {str(e)}"}
+________bucket_err = "Analysis_Pipeline_Error" if ohlcv_ready else "API_Error"
+________return {"__sec_bucket__": bucket_err, "__sym__": ma, "__err__": f"{ma}: {type(e).__name__} - {str(e)}"}
 @st.cache_data(ttl=120, show_spinner=False)
 def check_journal_trade_history(ma_cp: str, ngay_vao: str, gia_vao: float, cat_lo: float, chot_loi: float, rt_close: float = 0.0, rt_high: float = 0.0, rt_low: float = 0.0):
 ____df_hist = get_stock_data(ma_cp, days=90)
@@ -3427,7 +3439,7 @@ iboard_dict = get_auto_realtime_iboard()
 auto_cnt = len(iboard_dict)
 ssi_meta_top = st.session_state.get("ssi_meta", {})
 with st.expander(f"📡 PRIMARY REALTIME & FAILOVER ENGINE [{ssi_meta_top.get('tier', 'INIT')}] — {auto_cnt} mã ({ssi_meta_top.get('freshness_code', 'N/A')})", expanded=False):
-____st.caption(f"🛡️ **Snapshot Integrity:** `{ssi_meta_top.get('snapshot_integrity', 'N/A')}` | **Seq ID:** `{ssi_meta_top.get('sequence_id', 0)}` | **Cập nhật:** `{ssi_meta_top.get('last_updated', 'N/A')}`")
+____st.caption(f"🛡️ **Snapshot Integrity:** `{ssi_meta_top.get('snapshot_integrity', 'N/A')}` | **Seq ID:** `{ssi_meta_top.get('sequence_id', 0)}` | **Row Last Updated:** `{ssi_meta_top.get('last_updated', 'N/A')}` | **File Generated At:** `{ssi_meta_top.get('generated_at', 'N/A')}` | **GitHub Commit Time:** `{ssi_meta_top.get('commit_time', 'N/A')}`")
 ____uploaded_ssi = st.file_uploader("Tải lên file CSV xuất từ ssi.com.vn (Thay thế toàn bộ snapshot hiện tại, không trộn chéo):", type=["csv"], accept_multiple_files=True)
 ____csv_dict = parse_ssi_iboard_csv(uploaded_ssi)
 ____if csv_dict:
@@ -3517,7 +3529,7 @@ ____risk_pct = c4.number_input("Rủi ro/lệnh (%):", min_value=0.5, max_value=
 ____c5.write(""); c5.write("")
 ____if c5.button("🚀 Chạy Phân Tích", use_container_width=True, type="primary") and symbol:
 ________with st.spinner(f"Đang phân tích chuyên sâu mã {symbol}..."):
-____________analyze_one_stock(symbol, days_history, nav_von, risk_pct, iboard_data=iboard_dict)
+____________analyze_one_stock(symbol, days_history, nav_von, risk_pct, iboard_data=iboard_dict, macro_info=macro_info)
 with tab2:
 ____st.subheader("Chấm Điểm Alpha Score Động (100đ) & Đề Xuất Top 5 Cổ Phiếu Đáng Đầu Tư Nhất Hôm Nay")
 ____sm_preview_map, sm_preview_meta = get_bulk_security_master() 
@@ -3530,29 +3542,29 @@ ____umc_tot_now = float(sm_preview_meta.get("umc_total_pct", 0.0)) if isinstance
 ____ssi_m = st.session_state.get("ssi_meta", {"source": "NONE", "last_updated": "N/A", "freshness_code": "DATA_UNAVAILABLE", "freshness": "DATA_UNAVAILABLE", "is_fresh": False}) 
 ____scan_meta_prev = st.session_state.get("scan_meta") 
 ____scan_df_prev = pd.DataFrame(st.session_state["scan_kq"]) if st.session_state.get("scan_kq") else pd.DataFrame() 
-____sec_cov_disp = f"{scan_meta_prev['cov_pct']}% ({scan_meta_prev['ok']}/{scan_meta_prev['total']} mã)" if isinstance(scan_meta_prev, dict) else "Chưa chạy quét" 
-____unverified_cnt_disp = f"{int((~scan_df_prev['SM_Tradable']).sum())} mã trong lần quét cuối" if (not scan_df_prev.empty and "SM_Tradable" in scan_df_prev.columns) else (f"Niêm yết xác minh: {sm_preview_meta.get('verified_listing', 0)} mã | Thiếu trạng thái giao dịch" if sm_preview_meta.get("verified_listing", 0) > 0 else "Toàn bộ (SM_UNREACHABLE)") 
+____sec_cov_disp = f"{scan_meta_prev['cov_pct']}% ({scan_meta_prev['ok']}/{scan_meta_prev.get('elig_total', scan_meta_prev['total'])} mã hợp lệ | Loại NT: {scan_meta_prev.get('excluded_nt', 0)} | Thiếu nến: {scan_meta_prev.get('insuff_bars', 0)} | API Err: {scan_meta_prev.get('api_err', 0)} | Pipe Err: {scan_meta_prev.get('pipe_err', 0)})" if isinstance(scan_meta_prev, dict) else "Chưa chạy quét" 
+____unverified_cnt_disp = f"{int((~scan_df_prev['SM_Tradable']).sum())} mã trong lần quét cuối" if (not scan_df_prev.empty and "SM_Tradable" in scan_df_prev.columns) else (f"Cross-Verified SSI+VCI: {sm_preview_meta.get('verified_cross', 0)} mã | Thiếu trạng thái giao dịch" if sm_preview_meta.get("verified_cross", 0) > 0 else "Toàn bộ (SM_UNREACHABLE)") 
 ____verified_cnt_disp = f"{sm_preview_meta.get('verified_stocks', 0):,} CP VERIFIED_TRADING ({sm_preview_meta.get('status', 'EMPTY')} | UMC: {umc_tot_now:.1f}%)" 
 ____sm_api_disp = f"🟢 Hoạt động ({active_tier_now})" if op_mode_now == "NORMAL" else f"🔴 Chưa đạt chuẩn giao dịch ({sm_preview_meta.get('api_error', 'SM_UNREACHABLE')})" 
 ____status_board_rows = [ 
 ________{"Chỉ tiêu Giám sát": "1. Chế độ Vận hành & Phạm vi Cấp phép", "Trạng thái & Giá trị Thực tế": f"{'🟢 NORMAL' if op_mode_now == 'NORMAL' else ('🟡 DEGRADED (Cache)' if op_mode_now == 'DEGRADED' else '🟠 SAFE MODE')} | Phạm vi Top Picks: {scope_lbl_now}"}, 
-________{"Chỉ tiêu Giám sát": "2. Primary Realtime & Failover Tier", "Trạng thái & Giá trị Thực tế": f"{'🟢' if ssi_m.get('is_fresh') else '🟠'} {ssi_m.get('tier', 'SAFE_DATA_MODE')} ({len(iboard_dict)} mã | Seq #{ssi_m.get('sequence_id', 0)} | {ssi_m.get('snapshot_integrity', 'N/A')})"},
-________{"Chỉ tiêu Giám sát": "3. Heartbeat & Độ mới Dữ liệu (Trading Calendar)", "Trạng thái & Giá trị Thực tế": f"Cập nhật: {ssi_m.get('last_updated', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')} | Lỗi liên tiếp: {ssi_m.get('failover_state', {}).get('consecutive_failures', 0)}"},
+________{"Chỉ tiêu Giám sát": "2. Primary Realtime & Failover Tier", "Trạng thái & Giá trị Thực tế": f"{'🟢' if ssi_m.get('is_fresh') else '🟠'} {ssi_m.get('tier', 'SAFE_DATA_MODE')} ({len(iboard_dict)} mã | Seq #{ssi_m.get('sequence_id', 0)} | {ssi_m.get('snapshot_integrity', 'N/A')})"}, 
+________{"Chỉ tiêu Giám sát": "3. 3 Mốc Thời Gian SSI & Trading Calendar", "Trạng thái & Giá trị Thực tế": f"Row: {ssi_m.get('last_updated', 'N/A')} | Gen: {ssi_m.get('generated_at', 'N/A')} | Commit: {ssi_m.get('commit_time', 'N/A')} | {ssi_m.get('freshness', 'DATA_UNAVAILABLE')}"}, 
 ________{"Chỉ tiêu Giám sát": "4. Multi-Tier Security Master (Tầng 1 & 2)", "Trạng thái & Giá trị Thực tế": sm_api_disp}, 
 ________{"Chỉ tiêu Giám sát": "5. Cache Timestamps (Gốc / Xác minh / Nạp)", "Trạng thái & Giá trị Thực tế": f"Tạo: {sm_preview_meta.get('generated_at', 'N/A')} | Xác minh: {sm_preview_meta.get('last_verified_at', 'N/A')} | Nạp: {sm_preview_meta.get('cache_loaded_at') or 'LIVE'}"}, 
 ________{"Chỉ tiêu Giám sát": "6. Universe Master Coverage (UMC)", "Trạng thái & Giá trị Thực tế": verified_cnt_disp}, 
-________{"Chỉ tiêu Giám sát": "7. Scan Execution Coverage (SEC)", "Trạng thái & Giá trị Thực tế": sec_cov_disp}, 
+________{"Chỉ tiêu Giám sát": "7. Scan Execution Coverage (SEC 5 Nhóm)", "Trạng thái & Giá trị Thực tế": sec_cov_disp}, 
 ________{"Chỉ tiêu Giám sát": "8. Mã Chưa Xác Minh / Thiếu Trạng Thái", "Trạng thái & Giá trị Thực tế": unverified_cnt_disp}, 
 ________{"Chỉ tiêu Giám sát": "9. Quyền Phân tích & Quyền Top Picks", "Trạng thái & Giá trị Thực tế": f"Phân tích tham khảo: ✅ CHO PHÉP | Top Picks: {'✅ MỞ (' + scope_lbl_now + ')' if allowed_scopes_now else '⛔ KHÓA TOÀN BỘ'}"} 
 ____] 
-____with st.expander(f"📊 MARKET COVERAGE & DATA INTEGRITY MONITOR: [{op_mode_now}] | UMC: {umc_tot_now:.1f}% | SEC: {sec_cov_disp} | Scope: {scope_lbl_now}", expanded=True): 
+____with st.expander(f"📊 MARKET COVERAGE & DATA INTEGRITY MONITOR: [{op_mode_now}] | UMC: {umc_tot_now:.1f}% | SEC: {scan_meta_prev['cov_pct'] if isinstance(scan_meta_prev, dict) else 'N/A'}% | Scope: {scope_lbl_now}", expanded=True): 
 ________mc_col1, mc_col2, mc_col3, mc_col4 = st.columns(4) 
 ________mc_col1.metric("Universe Master Coverage", f"{umc_tot_now:.1f}%", f"{sm_preview_meta.get('status', 'EMPTY')} ({sm_preview_meta.get('verified_stocks', 0):,} CP)", delta_color="off") 
-________mc_col2.metric("Scan Execution Coverage", f"{scan_meta_prev['cov_pct']}%" if isinstance(scan_meta_prev, dict) else "N/A", f"{scan_meta_prev['ok']}/{scan_meta_prev['total']} mã có nến" if isinstance(scan_meta_prev, dict) else "Chưa quét", delta_color="off") 
-________mc_col3.metric("Data Freshness (SSI)", ssi_m.get("freshness_code", "DATA_UNAVAILABLE"), str(ssi_m.get("last_updated", "N/A")), delta_color="off") 
+________mc_col2.metric("Scan Execution Coverage", f"{scan_meta_prev['cov_pct']}%" if isinstance(scan_meta_prev, dict) else "N/A", f"Valid: {scan_meta_prev['ok']}/{scan_meta_prev.get('elig_total', scan_meta_prev['total'])} | NT: {scan_meta_prev.get('excluded_nt', 0)} | Thiếu: {scan_meta_prev.get('insuff_bars', 0)} | Lỗi: {scan_meta_prev.get('api_err', 0) + scan_meta_prev.get('pipe_err', 0)}" if isinstance(scan_meta_prev, dict) else "Chưa quét", delta_color="off") 
+________mc_col3.metric("Data Freshness (SSI 15:00)", ssi_m.get("freshness_code", "DATA_UNAVAILABLE"), f"Row: {ssi_m.get('last_updated', 'N/A')}", delta_color="off") 
 ________mc_col4.metric("Top Picks Scope Permission", scope_lbl_now, f"Chế độ: {op_mode_now}", delta_color="off") 
 ________if umc_ex_now: 
-____________ex_cov_rows = [] 
+____________ex_cov_rows = list() 
 ____________for fl_k in ("HOSE", "HNX", "UPCOM"): 
 ________________d_fl = umc_ex_now.get(fl_k, {"expected": 0, "listed": 0, "verified_tradable": 0, "umc_pct": 0.0}) 
 ________________sc_ok_fl = int((scan_df_prev["Sàn"] == fl_k).sum()) if (not scan_df_prev.empty and "Sàn" in scan_df_prev.columns) else 0 
@@ -3566,13 +3578,13 @@ ____________________"Scanned Valid OHLCV": sc_ok_fl,
 ____________________"Quyền Top Picks Sàn": "✅ MỞ" if fl_k in allowed_scopes_now else "⛔ KHÓA" 
 ________________}) 
 ____________st.dataframe(pd.DataFrame(ex_cov_rows), use_container_width=True, hide_index=True) 
-________integrity_alerts = [] 
+________integrity_alerts = list() 
 ________if not allowed_scopes_now: 
 ____________integrity_alerts.append("🔴 **HIGH:** Không có sàn nào đạt chuẩn `VERIFIED_TRADING` — Khóa toàn bộ Top Picks (SAFE MODE).") 
 ________elif len(allowed_scopes_now) < 3: 
 ____________integrity_alerts.append(f"🟠 **MEDIUM:** Phạm vi xác minh mới đạt `{scope_lbl_now}` — Chỉ mở Top Picks trong phạm vi này, khóa các sàn còn lại.") 
 ________if isinstance(scan_meta_prev, dict) and scan_meta_prev.get("cov_pct", 100.0) < 85.0: 
-____________integrity_alerts.append(f"🟡 **MEDIUM:** Scan Execution Coverage đạt {scan_meta_prev['cov_pct']}% ({scan_meta_prev['skip']} mã thiếu nến/thanh khoản, {scan_meta_prev['err']} mã lỗi API).") 
+____________integrity_alerts.append(f"🟡 **MEDIUM:** LOW_COVERAGE_WARNING — SEC đạt {scan_meta_prev['cov_pct']}% (Thiếu nến: {scan_meta_prev.get('insuff_bars', 0)}, API Error: {scan_meta_prev.get('api_err', 0)}, Pipeline Error: {scan_meta_prev.get('pipe_err', 0)}).") 
 ________if ssi_m.get("freshness_code") not in ("REALTIME", "LAST_SESSION_DATA"): 
 ____________integrity_alerts.append(f"🟡 **MEDIUM:** Độ mới dữ liệu bảng điện ở trạng thái `{ssi_m.get('freshness_code', 'DATA_UNAVAILABLE')}`.") 
 ________for al_txt in integrity_alerts: 
@@ -3593,7 +3605,7 @@ ____________"🌍 KHỐI NGOẠI MUA RÒNG",
 ____________"⭐ Đạt chuẩn SEPA / VCP",
 ____________"🔴 Cảnh báo BÁN / Bẫy giá"
 ________],
-________default=[],
+________default=list(),
 ________placeholder="Mặc định: Hiện TẤT CẢ (Bấm để tích chọn...)"
 ____)
 ____cs1, cs2, cs3 = st.columns((1.4, 1.2, 1.4))
@@ -3610,49 +3622,69 @@ ________________st.warning("🟠 **Chế độ SAFE MODE:** Không có Security 
 ____________elif op_mode_run == "DEGRADED":
 ________________st.warning(f"🟡 **Chế độ DEGRADED:** VNDirect API gián đoạn, đang sử dụng Security Master Cache lấy lúc `{bulk_meta_run.get('cache_updated_at', 'N/A')}`.")
 ____________elif bulk_meta_run.get("status") == "PARTIAL_UNIVERSE":
-________________st.warning(f"⚠️ **Cảnh báo `PARTIAL_UNIVERSE`:** Security Master chỉ nạp được một phần thị trường (Thiếu sàn: {', '.join(bulk_meta_run.get('missing_floors', []))}). Các mã ngoài danh mục xác minh đều bị khóa Fail-Closed.")
+________________st.warning(f"⚠️ **Cảnh báo `PARTIAL_UNIVERSE`:** Security Master chỉ nạp được một phần thị trường (Thiếu sàn: {', '.join(bulk_meta_run.get('missing_floors', list()))}). Các mã ngoài danh mục xác minh đều bị khóa Fail-Closed.")
 ________else:
 ____________ds_quet = [m for m in nhom_val if classify_asset_type(m) == "STOCK"]
 ________if ma_rieng:
 ____________for m in ma_rieng.split(','):
 ________________if m.strip() and m.strip() not in ds_quet: ds_quet.insert(0, m.strip())
 ________t0_scan = time.time()
-________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), [], len(ds_quet), 0
+________pbar, stxt, kq, tong, xong = st.progress(0), st.empty(), list(), len(ds_quet), 0
+________sec_counts = {"Valid_OHLCV_Symbols": 0, "Excluded_Non_Tradable": 0, "Insufficient_Bars": 0, "API_Error": 0, "Analysis_Pipeline_Error": 0}
+________scan_errs = list()
 ________with ThreadPoolExecutor(max_workers=6) as ex:
 ____________futs = {ex.submit(scan_single_stock, ma, min_liq_bil, iboard_dict, (hnx_compass["status"] if ma in HNX_KNOWN else vn_compass["status"]), ROUNDTRIP_COST_PCT): ma for ma in ds_quet}
-____________scan_errs = []
 ____________for f in as_completed(futs):
 ________________xong += 1; pbar.progress(xong/tong); stxt.text(f"⚡ Phễu Tầng 2 — Đang phân tích sâu: {xong}/{tong} mã...")
 ________________r = f.result()
-________________if isinstance(r, dict) and "__err__" in r:
-____________________scan_errs.append(r["__err__"])
-________________elif r is not None:
-____________________kq.append(r)
+________________if isinstance(r, dict):
+____________________b_k = r.get("__sec_bucket__", "API_Error")
+____________________if b_k in sec_counts:
+________________________sec_counts[b_k] += 1
+____________________if b_k == "Valid_OHLCV_Symbols":
+______________________r_clean = {k_i: v_i for k_i, v_i in r.items() if not str(k_i).startswith("")}
+________________________kq.append(r_clean)
+____________________elif "err" in r:
+_______________________scan_errs.append(r["err"])
 ________elapsed_scan = round(time.time() - t0_scan, 1)
 ________kq = sorted(kq, key=lambda x: str(x.get("Mã CP", "")))
-________cov_pct = round((len(kq) / max(tong, 1)) * 100.0, 1)
-________skip_cnt = max(tong - len(kq) - len(scan_errs), 0)
-________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | Scan Coverage: {len(kq)}/{tong} mã ({cov_pct}%) | Bỏ qua (thiếu nến): {skip_cnt} | Lỗi API: {len(scan_errs)}")
+________elig_total = max(tong - sec_counts["Excluded_Non_Tradable"], 1)
+________cov_pct = round((sec_counts["Valid_OHLCV_Symbols"] / elig_total) * 100.0, 1)
+________stxt.text(f"✅ Hoàn tất trong {elapsed_scan}s | SEC: {sec_counts['Valid_OHLCV_Symbols']}/{elig_total} mã ({cov_pct}%) | Loại NT: {sec_counts['Excluded_Non_Tradable']} | Thiếu nến: {sec_counts['Insufficient_Bars']} | API Err: {sec_counts['API_Error']} | Pipeline Err: {sec_counts['Analysis_Pipeline_Error']}")
 ________now_scan_ts = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M:%S')
 ________st.session_state.scan_kq = kq
-________st.session_state.scan_id = f"SCAN_{now_scan_ts.replace('-', '').replace(' ', '_').replace(':', '')}"
-________st.session_state.scan_meta = {"total": tong, "ok": len(kq), "cov_pct": cov_pct, "skip": skip_cnt, "err": len(scan_errs), "sec": elapsed_scan, "cost_pct": ROUNDTRIP_COST_PCT, "scanned_at": now_scan_ts}
+_______st.session_state.scan_id = f"SCAN{now_scan_ts.replace('-', '').replace(' ', '').replace(':', '')}"
+________st.session_state.scan_scope_name = nhom_chon
+________st.session_state.scan_meta = {
+____________"total": tong,
+____________"elig_total": elig_total,
+____________"ok": sec_counts["Valid_OHLCV_Symbols"],
+____________"cov_pct": cov_pct,
+____________"excluded_nt": sec_counts["Excluded_Non_Tradable"],
+____________"insuff_bars": sec_counts["Insufficient_Bars"],
+____________"api_err": sec_counts["API_Error"],
+____________"pipe_err": sec_counts["Analysis_Pipeline_Error"],
+____________"skip": sec_counts["Insufficient_Bars"],
+____________"err": sec_counts["API_Error"] + sec_counts["Analysis_Pipeline_Error"],
+____________"sec": elapsed_scan,
+____________"cost_pct": ROUNDTRIP_COST_PCT,
+____________"scanned_at": now_scan_ts
+________}
 ________if not kq:
-____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều trả về None do thiếu nến"
+____________sample_err = scan_errs[0] if scan_errs else "Tất cả mã đều không đạt điều kiện OHLCV tối thiểu"
 ____________st.error(f"⚠️ Chi tiết quét ({len(scan_errs)}/{tong} mã vấp lỗi): {sample_err}")
 ____sm = st.session_state.get("scan_meta")
 ____cost_mismatch = isinstance(sm, dict) and (abs(float(sm.get("cost_pct", ROUNDTRIP_COST_PCT)) - float(ROUNDTRIP_COST_PCT)) > 1e-6)
 ____if st.session_state.get("scan_kq") and cost_mismatch:
-________st.warning(f"⚠️ **Cấu hình chi phí đã thay đổi** (Kết quả cũ quét lúc `{sm.get('scanned_at')}` dùng phí **{sm.get('cost_pct'):.2f}%**, hiện tại đang chọn **{ROUNDTRIP_COST_PCT:.2f}%**). Kết quả cũ đã được vô hiệu hóa — Hãy bấm **⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay** để tính toán lại theo chi phí mới!")
+________st.warning(f"⚠️ Cấu hình chi phí đã thay đổi (Kết quả cũ quét lúc {sm.get('scanned_at')} dùng phí {sm.get('cost_pct'):.2f}%, hiện tại đang chọn {ROUNDTRIP_COST_PCT:.2f}%). Kết quả cũ đã được vô hiệu hóa — Hãy bấm ⚡ Bắt Đầu Quét & Chốt Top Cổ Phiếu Đầu Tư Ngay để tính toán lại theo chi phí mới!")
 ____elif st.session_state.get("scan_kq"):
 ________if isinstance(sm, dict):
-____________st.caption(f"📡 **Báo cáo Độ bao phủ Quét (`{st.session_state.get('scan_id', 'N/A')}`):** Đạt dữ liệu chuẩn **{sm['ok']}/{sm['total']} mã ({sm['cov_pct']}%)** trong **{sm['sec']} giây** • Thiếu nến/thanh khoản: **{sm['skip']}** • Lỗi API: **{sm['err']}** • Chi phí khóa: **{sm.get('cost_pct', ROUNDTRIP_COST_PCT):.2f}%** ({sm.get('scanned_at', '')})")
+____________st.caption(f"📡 Báo cáo Độ bao phủ Quét SEC ({st.session_state.get('scan_id', 'N/A')}): Valid OHLCV {sm['ok']}/{sm.get('elig_total', sm['total'])} mã ({sm['cov_pct']}%) trong {sm['sec']}s • Loại Non-Tradable: {sm.get('excluded_nt', 0)} • Thiếu nến: {sm.get('insuff_bars', 0)} • API Error: {sm.get('api_err', 0)} • Pipeline Error: {sm.get('pipe_err', 0)} • Chi phí khóa: {sm.get('cost_pct', ROUNDTRIP_COST_PCT):.2f}%")
 ________df_raw = pd.DataFrame(st.session_state.scan_kq)
-________# Tinh bang xep hang Suc manh Song Nganh (Sector Rotation)
 ________df_sec_valid = df_raw[df_raw["Ngành"] != "Khác"].copy()
-________leading_sectors = []
+________leading_sectors = list()
 ________if not df_sec_valid.empty:
-____________sec_rows = []
+____________sec_rows = list()
 ____________for sec_name, grp in df_sec_valid.groupby("Ngành"):
 ________________if len(grp) < 2: continue
 ________________avg_chg = round(float(grp["Day_Chg"].mean()), 2)
@@ -3672,13 +3704,18 @@ ________df_breadth_valid = df_raw[df_raw["Day_Chg"].notna() & (df_raw["Vol_Num"]
 ________adv, dec = df_breadth_valid[df_breadth_valid["Day_Chg"] > 0.1], df_breadth_valid[df_breadth_valid["Day_Chg"] < -0.1]
 ________n_adv, n_dec = len(adv), len(dec)
 ________n_unchg = max(len(df_breadth_valid) - n_adv - n_dec, 0)
-________n_scanned_tot = int(sm["total"]) if isinstance(sm, dict) else len(df_raw)
-________n_excluded_br = max(n_scanned_tot - len(df_breadth_valid), 0)
-________breadth_cov_pct = round((len(df_breadth_valid) / max(n_scanned_tot, 1)) * 100.0, 1)
+________n_selected_tot = int(sm.get("elig_total", sm["total"])) if isinstance(sm, dict) else len(df_raw)
+________full_mkt_expected = sum(EXPECTED_EXCHANGE_MIN.values())
+________sm_stock_tot = sum(sm_preview_meta.get("stock_by_exchange", {}).values()) if isinstance(sm_preview_meta, dict) else 0
+________n_full_market_denom = max(sm_stock_tot, full_mkt_expected)
+________breadth_cov_selected_pct = round((len(df_breadth_valid) / max(n_selected_tot, 1)) * 100.0, 1)
+________breadth_cov_full_pct = round((len(df_breadth_valid) / max(n_full_market_denom, 1)) * 100.0, 1)
+________scope_disp_short = st.session_state.get("scan_scope_name", "Rổ quét đã chọn")
 ________trin = round((n_adv/max(n_dec,1))/(max(float(adv["Vol_Num"].sum()),1.0)/max(float(dec["Vol_Num"].sum()),1.0)), 2) if n_dec > 0 else 1.0
 ________b1, b2, b3, b4 = st.columns(4)
-________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm / {n_unchg} Đứng", f"Mẫu tính: {len(df_breadth_valid)}/{n_scanned_tot} mã ({breadth_cov_pct}% | Loại {n_excluded_br} mã thiếu DL)", delta_color="off")
-________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", "Cầu vào mạnh (<1)" if trin < 1 else "Áp lực bán (>1)", delta_color="off")
+________b1.metric("Độ rộng Tăng / Giảm", f"{n_adv} Tăng / {n_dec} Giảm / {n_unchg} Đứng", f"Selected: {len(df_breadth_valid)}/{n_selected_tot} ({breadth_cov_selected_pct}%) | Full Mkt: {len(df_breadth_valid)}/{n_full_market_denom} ({breadth_cov_full_pct}%)", delta_color="off")
+________b2.metric("Chỉ số TRIN (Arms)", f"{trin}", f"Phạm vi: {scope_disp_short[:28]}",
+delta_color="off")
 ________b3.metric("Ngành Dẫn Dắt Hôm Nay", leading_sectors[0] if leading_sectors else "Phân hóa", f"Top 2: {leading_sectors[1]}" if len(leading_sectors) > 1 else "", delta_color="off")
 ________raw_t3_cnt = int(len(df_raw[df_raw['Khuyến nghị'].str.contains('BÙNG NỔ|MUA ĐẸP|SĂN NHỊP HỒI')]))
 ________b4.metric("Tín hiệu KT Tham khảo T+3", f"{raw_t3_cnt} mã (Chưa qua SM/Gate)", "Đã duyệt Gate: 0 mã [Khóa SAFE MODE]" if op_mode_now == "SAFE_MODE" else "Chờ lọc qua Master Gate", delta_color="off")

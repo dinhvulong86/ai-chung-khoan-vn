@@ -14,10 +14,34 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
-MODEL_VERSION = "V10.0.8.2-Stage1"
-st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.8.2 - Market Coverage & Data Integrity)", layout="wide")
-st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.8.2-Stage1)")
-st.markdown("Phiên bản **V10.0.8.2-Stage1 – Market Coverage Intelligence**: **Cross-Source 3-Level Verification • Scope Permission • Dual Coverage (UMC & SEC) • Breadth & Cache Integrity**.")
+import random
+MODEL_VERSION = "V10.0.8.2-Stage1-R2"
+st.set_page_config(page_title="Hệ Thống AI Chứng Khoán VN (V10.0.8.2-R2 - Market Coverage & Data Integrity)", layout="wide")
+st.title("🚀 Hệ Thống Mô Phỏng & Dự Báo Cổ Phiếu Định Lượng (V10.0.8.2-Stage1-R2)")
+st.markdown("Phiên bản **V10.0.8.2-Stage1-R2 – Market Coverage Intelligence**: **Per-Symbol Cross-Source • Strict Status Mapping • 5-Bucket SEC • Dual Breadth & 15:00 EOD Sync**.")
+def http_request_with_retry(method: str, url: str, max_retries: int = 2, base_delay: float = 0.35, **kwargs):
+____last_exc = None
+____for attempt in range(max_retries + 1):
+________try:
+____________if method.upper() == "POST":
+________________resp = requests.post(url, **kwargs)
+____________else:
+________________resp = requests.get(url, **kwargs)
+____________if resp.status_code == 200:
+________________return resp
+____________if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
+________________sleep_s = base_delay * (2 ** attempt) + random.uniform(0.05, 0.25)
+________________time.sleep(sleep_s)
+________________continue
+____________return resp
+________except requests.exceptions.RequestException as e:
+____________last_exc = e
+____________if attempt < max_retries:
+________________sleep_s = base_delay * (2 ** attempt) + random.uniform(0.05, 0.25)
+________________time.sleep(sleep_s)
+________________continue
+____________raise last_exc
+____return None
 cost_col1, cost_col2 = st.columns((1.6, 3.4))
 ROUNDTRIP_COST_PCT = cost_col1.selectbox(
 ____"⚙️ Chi phí khứ hồi giả định (Phí mua + Bán/Thuế + Trượt giá):",
@@ -390,7 +414,6 @@ ____________return cur_d
 ________cur_d = cur_d - timedelta(days=1)
 ____return None
 def classify_ssi_freshness(commit_dt_vn: datetime, now_vn: datetime) -> tuple:
-____# Phan loai 4 trang thai do moi SSI theo lich phien giao dich VN (REALTIME / LAST_SESSION_DATA / STALE_DATA / DATA_UNAVAILABLE)
 ____if commit_dt_vn is None:
 ________return "DATA_UNAVAILABLE", "Không xác định được thời gian cập nhật", False
 ____last_tr_date = get_last_vn_trading_date(now_vn)
@@ -399,7 +422,7 @@ ________return "STALE_DATA", "Thận trọng: Không xác định được phiê
 ____c_date = commit_dt_vn.date()
 ____c_mins = commit_dt_vn.hour * 60 + commit_dt_vn.minute
 ____n_mins = now_vn.hour * 60 + now_vn.minute
-____in_session_now = is_vn_trading_day(now_vn.date()) and (540 <= n_mins <= 900)
+____in_session_now = is_vn_trading_day(now_vn.date()) and (540 <= n_mins < 900)
 ____age_min = max((now_vn - commit_dt_vn).total_seconds() / 60.0, 0.0)
 ____if in_session_now:
 ________if c_date == now_vn.date() and age_min <= 15.0:
@@ -409,39 +432,41 @@ ____________return "STALE_DATA", f"Trễ dữ liệu trong phiên ({int(age_min)
 ________else:
 ____________return "STALE_DATA", f"Dữ liệu phiên cũ ({commit_dt_vn.strftime('%Y-%m-%d %H:%M')})", False
 ____else:
-________if c_date == last_tr_date and c_mins >= 885:
-____________return "LAST_SESSION_DATA", f"Dữ liệu đóng cửa phiên gần nhất ({last_tr_date.strftime('%d/%m')})", True
+________if c_date == last_tr_date and c_mins >= 900:
+____________return "LAST_SESSION_DATA", f"Dữ liệu đóng cửa 15:00 phiên gần nhất ({last_tr_date.strftime('%d/%m')})", True
 ________elif c_date == last_tr_date and c_mins >= 540:
-____________return "STALE_DATA", f"Dữ liệu giữa phiên {last_tr_date.strftime('%d/%m')} (Chưa có giá đóng cửa 15:00)", False
+____________return "STALE_DATA", f"Dữ liệu trong phiên {last_tr_date.strftime('%d/%m')} lúc {commit_dt_vn.strftime('%H:%M')} (Chưa có giá chốt 15:00)", False
 ________else:
 ____________return "STALE_DATA", f"Quá hạn so với phiên gần nhất ({last_tr_date.strftime('%d/%m')})", False
 @st.cache_data(ttl=45, show_spinner=False)
 def _fetch_tier1_ssi_local_snapshot() -> tuple:
-____# Tang 1 Primary: Doc realtime_ssi.csv tu GitHub + kiem tra 5 truong metadata (generated_at, last_updated, source, session_date, sequence_id)
 ____now_vn = (datetime.now(timezone.utc) + timedelta(hours=7)).replace(tzinfo=None)
 ____commit_dt_vn = None
+____commit_time_str = "N/A"
 ____try:
 ________meta_url = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/commits?path=realtime_ssi.csv&page=1&per_page=1"
-________r_m = requests.get(meta_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5)
-________if r_m.status_code == 200:
+________r_m = http_request_with_retry("GET", meta_url, max_retries=1, headers={'User-Agent': 'Mozilla/5.0'}, timeout=5)
+________if r_m is not None and r_m.status_code == 200:
 ____________meta_res = r_m.json()
 ____________if isinstance(meta_res, list) and len(meta_res) > 0:
 ________________commit_date_str = meta_res[0]["commit"]["committer"]["date"]
 ________________commit_dt_utc = datetime.strptime(commit_date_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 ________________commit_dt_vn = (commit_dt_utc + timedelta(hours=7)).replace(tzinfo=None)
+________________commit_time_str = commit_dt_vn.strftime("%Y-%m-%d %H:%M:%S")
 ____except Exception:
 ________pass
 ____try:
 ________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
-________r_csv = requests.get(url_gh, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'}, timeout=6)
-________if r_csv.status_code != 200:
-____________return {}, {"ok": False, "err": f"GitHub CSV HTTP {r_csv.status_code}", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
+________r_csv = http_request_with_retry("GET", url_gh, max_retries=2, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'}, timeout=6)
+________if r_csv is None or r_csv.status_code != 200:
+____________code_e = r_csv.status_code if r_csv is not None else "CONN_ERR"
+____________return {}, {"ok": False, "err": f"GitHub CSV HTTP {code_e}", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
 ________df_gh = pd.read_csv(io.StringIO(r_csv.content.decode("utf-8-sig")))
 ________if df_gh.empty or len(df_gh) < 20:
 ____________return {}, {"ok": False, "err": "File realtime_ssi.csv rỗng (< 20 mã)", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
 ________has_row_ts = ("last_updated" in df_gh.columns) and ("generated_at" in df_gh.columns)
 ________seq_id_val = int(pd.to_numeric(df_gh["sequence_id"], errors="coerce").dropna().max()) if "sequence_id" in df_gh.columns and pd.to_numeric(df_gh["sequence_id"], errors="coerce").notna().any() else 0
-________gen_at_str = str(df_gh["generated_at"].dropna().iloc[0]).strip() if "generated_at" in df_gh.columns and df_gh["generated_at"].notna().any() else (commit_dt_vn.strftime("%Y-%m-%d %H:%M:%S") if commit_dt_vn else "UNKNOWN")
+________gen_at_str = str(df_gh["generated_at"].dropna().iloc[0]).strip() if "generated_at" in df_gh.columns and df_gh["generated_at"].notna().any() else commit_time_str
 ________last_upd_str = str(df_gh["last_updated"].dropna().iloc[0]).strip() if "last_updated" in df_gh.columns and df_gh["last_updated"].notna().any() else gen_at_str
 ________sess_date_str = str(df_gh["session_date"].dropna().iloc[0]).strip() if "session_date" in df_gh.columns and df_gh["session_date"].notna().any() else last_upd_str[:10]
 ________eval_dt = None
@@ -482,6 +507,7 @@ ________________"status": str(r_gh.get('Phien', 'LO')),
 ________________"source": "SSI_LOCAL_PRIMARY",
 ________________"generated_at": row_gen,
 ________________"last_updated": row_upd,
+________________"commit_time": commit_time_str,
 ________________"session_date": sess_date_str,
 ________________"sequence_id": seq_id_val,
 ________________"freshness_code": f_code
@@ -492,6 +518,7 @@ ____________"tier": "TIER_1_SSI_LOCAL",
 ____________"source": "SSI_LOCAL_PRIMARY",
 ____________"generated_at": gen_at_str,
 ____________"last_updated": last_upd_str,
+____________"commit_time": commit_time_str,
 ____________"session_date": sess_date_str,
 ____________"sequence_id": seq_id_val,
 ____________"has_row_ts": has_row_ts,
@@ -727,7 +754,7 @@ ____return {}
 import time
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_fetch_ohlc(sym: str, orig_sym: str, is_index: bool, days: int, end_ts: int, start_ts: int, today_str: str) -> tuple:
-____time.sleep(0.08)
+____time.sleep(0.05)
 ____df = pd.DataFrame()
 ____errs = []
 ____def _has_dividend_anomaly(df_check: pd.DataFrame) -> bool:
@@ -739,7 +766,8 @@ ____try:
 ________url_vci = "https://trading." + "vietcap.com.vn/api/chart/OHLCChart/gap"
 ________payload_vci = {"timeFrame": "ONE_DAY", "symbols": [sym], "to": end_ts, "countBack": min(int(days * 0.75), 1000)}
 ________headers_vci = {'User-Agent': 'Mozilla/5.0', 'Content-Type': 'application/json', 'Origin': 'https://vietcap.com.vn', 'Referer': 'https://vietcap.com.vn'}
-________res_vci = requests.post(url_vci, json=payload_vci, headers=headers_vci, timeout=8).json()
+________r_vci = http_request_with_retry("POST", url_vci, max_retries=2, json=payload_vci, headers=headers_vci, timeout=8)
+________res_vci = r_vci.json() if (r_vci is not None and r_vci.status_code == 200) else None
 ________if isinstance(res_vci, list) and len(res_vci) > 0:
 ____________d = res_vci[0]
 ____________if isinstance(d, dict) and d.get('t') and len(d.get('t')) >= 30:
@@ -765,7 +793,8 @@ ________try:
 ____________ep_dnse = "/chart-api/v2/ohlcs/index" if is_index else "/chart-api/v2/ohlcs/stock"
 ____________url_dnse = "https://services." + "entrade.com.vn" + ep_dnse
 ____________params_dnse = {"symbol": sym, "resolution": "1D", "from": start_ts, "to": end_ts}
-____________res_dnse = requests.get(url_dnse, params=params_dnse, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
+____________r_dnse = http_request_with_retry("GET", url_dnse, max_retries=2, params=params_dnse, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8)
+____________res_dnse = r_dnse.json() if (r_dnse is not None and r_dnse.status_code == 200) else None
 ____________if isinstance(res_dnse, dict) and res_dnse.get('t') and len(res_dnse.get('t')) >= 30:
 ________________df_tmp = pd.DataFrame({
 ____________________'time': pd.to_datetime(pd.to_numeric(res_dnse.get('t')), unit='s').strftime('%Y-%m-%d'),
@@ -787,7 +816,8 @@ ____________errs.append(f"DNSE:{str(e)[:40]}")
 ____if df.empty and not is_index:
 ________try:
 ____________url_sim = "https://api." + f"simplize.vn/api/historical/quote/prices/{sym}?page=0&size={min(int(days * 0.75), 1000)}"
-____________res_sim = requests.get(url_sim, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
+____________r_sim = http_request_with_retry("GET", url_sim, max_retries=2, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8)
+____________res_sim = r_sim.json() if (r_sim is not None and r_sim.status_code == 200) else {}
 ____________items = res_sim.get('data', [])
 ____________if isinstance(items, list) and len(items) >= 30:
 ________________raw_df = pd.DataFrame(items)
@@ -810,7 +840,8 @@ ____if df.empty and not is_index:
 ________try:
 ____________start_date = (datetime.strptime(today_str, '%Y-%m-%d') - timedelta(days=days)).strftime('%Y-%m-%d')
 ____________url_vnd = "https://finfo-api." + f"vndirect.com.vn/v4/stock_prices?sort=date&q=code:{sym}~date:gte:{start_date}&size={min(int(days * 0.75), 1000)}"
-____________res_vnd = requests.get(url_vnd, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8).json()
+____________r_vnd = http_request_with_retry("GET", url_vnd, max_retries=2, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8)
+____________res_vnd = r_vnd.json() if (r_vnd is not None and r_vnd.status_code == 200) else {}
 ____________items = res_vnd.get('data', [])
 ____________if isinstance(items, list) and len(items) >= 30:
 ________________raw_df = pd.DataFrame(items)
@@ -1008,16 +1039,19 @@ def _parse_vndirect_security_record(it: dict, sym_override: str = "", source_tag
         "is_tradable": is_tradable
     }
 SM_CACHE_GH_FILE = "security_master_cache.json"
-SM_SCHEMA_VERSION = "SM_V10.0.8.2_S1"
+SM_SCHEMA_VERSION = "SM_V10.0.8.2_R2"
 EXPECTED_EXCHANGE_MIN = {"HOSE": 350, "HNX": 280, "UPCOM": 700}
-def _evaluate_sm_universe_quality(master_map: dict, source_name: str, generated_ts: str, epoch_val: float, err_type: str = "NONE", err_detail: str = "", has_explicit_status: bool = True, cross_verified: bool = False) -> tuple:
-____# Kiem chung 5 tieu chuan + Cross-Source Verification 3 cap (VERIFIED_TRADING / VERIFIED_LISTING / PARTIAL_VERIFICATION) + Scope Permission
+SSI_STATUS_ACTIVE_SET = {"N", "NORMAL", "LISTED", "ACTIVE", "A", "0"}
+SSI_STATUS_HALTED_SET = {"H", "HALT", "HALTED", "SUSPEND", "SUSPENDED", "RESTRICT", "RESTRICTED", "STOP", "STOPPED", "T"}
+SSI_STATUS_DELISTED_SET = {"DELIST", "DELISTED", "CANCEL", "CANCELLED", "EXPIRE", "EXPIRED"}
+def _evaluate_sm_universe_quality(master_map: dict, source_name: str, generated_ts: str, epoch_val: float, err_type: str = "NONE", err_detail: str = "", has_explicit_status: bool = True) -> tuple:
 ____ex_total_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0, "UNKNOWN": 0}
 ____ex_stock_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
 ____ex_tradable_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
 ____type_counts = {}
 ____verified_stocks = 0
 ____verified_listing_cnt = 0
+____verified_cross_cnt = 0
 ____missing_status_cnt = 0
 ____for rec in master_map.values():
 ________ex_k = rec.get("Exchange", "UNKNOWN")
@@ -1028,6 +1062,8 @@ ________if tp_k == "STOCK" and ex_k in ex_stock_counts:
 ____________ex_stock_counts[ex_k] += 1
 ________if rec.get("Listing_Status") == "LISTED":
 ____________verified_listing_cnt += 1
+________if bool(rec.get("in_vci", False)):
+____________verified_cross_cnt += 1
 ________if rec.get("Trading_Status") == "DATA_GAP_UNVERIFIED" or rec.get("Listing_Status") == "UNVERIFIED":
 ____________missing_status_cnt += 1
 ________if rec.get("is_tradable"):
@@ -1045,17 +1081,27 @@ ____elif meets_5_criteria:
 ________u_stat = "COMPLETE_UNIVERSE"
 ____elif has_status_field and not has_3_floors and verified_stocks > 0:
 ________u_stat = "PARTIAL_UNIVERSE"
+____elif verified_cross_cnt >= 800 and has_3_floors:
+________u_stat = "DEGRADED_CROSS"
 ____else:
 ________u_stat = "PARTIAL_VERIFICATION"
-____# Cap nhat 5 truong truy xuat xac minh cho tung ma va khoa Fail-Closed neu chua du bang chung trang thai giao dich
 ____final_map = {}
 ____for sym_k, rec_v in master_map.items():
 ________r_c = dict(rec_v)
-________if u_stat == "PARTIAL_VERIFICATION":
+________row_cross = bool(r_c.get("in_vci", False))
+________cross_tag = "YES (SSI+VIETCAP)" if row_cross else ("YES (CACHE)" if source_name == "GITHUB_CACHE" else "NO (SINGLE_SOURCE)")
+________if u_stat in ("PARTIAL_VERIFICATION", "DEGRADED_CROSS"):
 ____________r_c["Trading_Status"] = "DATA_GAP_UNVERIFIED"
 ____________r_c["is_tradable"] = False
-____________v_lvl = "VERIFIED_LISTING" if (r_c.get("Listing_Status") == "LISTED" and cross_verified) else "PARTIAL_VERIFICATION"
-____________v_conf = "MEDIUM" if v_lvl == "VERIFIED_LISTING" else "LOW"
+____________if r_c.get("Listing_Status") == "LISTED" and row_cross and bool(r_c.get("has_recent_trade", False)):
+________________v_lvl = "VERIFIED_LISTING_CROSS"
+________________v_conf = "MEDIUM"
+____________elif r_c.get("Listing_Status") == "LISTED":
+________________v_lvl = "VERIFIED_LISTING"
+________________v_conf = "MEDIUM"
+____________else:
+________________v_lvl = "PARTIAL_VERIFICATION"
+________________v_conf = "LOW"
 ________else:
 ____________if r_c.get("is_tradable"):
 ________________v_lvl = "VERIFIED_TRADING"
@@ -1066,23 +1112,21 @@ ________________v_conf = "MEDIUM"
 ____________else:
 ________________v_lvl = "PARTIAL_VERIFICATION"
 ________________v_conf = "LOW"
-________r_c["Verification_Source"] = source_name
+________r_c["Verification_Source"] = r_c.get("Source", source_name)
 ________r_c["Verification_Timestamp"] = generated_ts
 ________r_c["Verification_Level"] = v_lvl
-________r_c["Verification_Evidence"] = f"Listing={r_c.get('Listing_Status')} | Trading={r_c.get('Trading_Status')} | CrossCheck={'YES' if cross_verified else 'NO'}"
+________r_c["Verification_Evidence"] = f"Listing={r_c.get('Listing_Status')} | Trading={r_c.get('Trading_Status')} | CrossCheck={cross_tag}"
 ________r_c["Verification_Confidence"] = v_conf
 ________final_map[sym_k] = r_c
-____if u_stat == "PARTIAL_VERIFICATION":
+____if u_stat in ("PARTIAL_VERIFICATION", "DEGRADED_CROSS"):
 ________verified_stocks = 0
 ________ex_tradable_counts = {"HOSE": 0, "HNX": 0, "UPCOM": 0}
-____# Tinh quyen pham vi theo tung san (08.2.2 Scope Permission)
 ____allowed_scopes = []
 ____if u_stat in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"):
 ________for fl in ("HOSE", "HNX", "UPCOM"):
 ____________if ex_tradable_counts.get(fl, 0) >= 100 and (ex_tradable_counts.get(fl, 0) / max(ex_stock_counts.get(fl, 1), 1)) >= 0.70:
 ________________allowed_scopes.append(fl)
-____scope_label = "ALL_3_EXCHANGES" if len(allowed_scopes) == 3 else (" + ".join(allowed_scopes) if allowed_scopes else "NONE")
-____# Tinh Universe Master Coverage (UMC) theo tung san va toan thi truong (08.2.3)
+____scope_label = "ALL_3_EXCHANGES" if len(allowed_scopes) == 3 else (" + ".join(allowed_scopes) if allowed_scopes else ("DEGRADED_CROSS (READ_ONLY)" if u_stat == "DEGRADED_CROSS" else "NONE"))
 ____umc_by_ex = {}
 ____for fl in ("HOSE", "HNX", "UPCOM"):
 ________exp_n = max(ex_stock_counts.get(fl, 0), EXPECTED_EXCHANGE_MIN[fl])
@@ -1096,6 +1140,7 @@ ________"source": source_name,
 ________"status": u_stat,
 ________"total": len(final_map),
 ________"verified_listing": verified_listing_cnt,
+________"verified_cross": verified_cross_cnt,
 ________"verified_stocks": verified_stocks,
 ________"exchanges": ex_total_counts,
 ________"stock_by_exchange": ex_stock_counts,
@@ -1117,7 +1162,6 @@ ____}
 ____return final_map, meta
 @st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_tier1_vndirect_master() -> tuple:
-____# Tang 1: VNDirect Primary Security Master (Bien doc lap hoa hoan toan)
 ____vnd_map = {}
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
 ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -1127,9 +1171,9 @@ ____max_pages = 8
 ____try:
 ________while page <= max_pages:
 ____________url_bulk = "https://finfo-api." + f"vndirect.com.vn/v4/stocks?q=floor:HOSE,HNX,UPCOM&size={page_size}&page={page}"
-____________r_vnd = requests.get(url_bulk, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}, timeout=6)
-____________if r_vnd.status_code != 200:
-________________err_d = f"HTTP {r_vnd.status_code}"
+____________r_vnd = http_request_with_retry("GET", url_bulk, max_retries=2, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}, timeout=6)
+____________if r_vnd is None or r_vnd.status_code != 200:
+________________err_d = f"HTTP {r_vnd.status_code if r_vnd is not None else 'CONN_ERR'}"
 ________________record_api_status("SecurityMaster_Tier1_VNDirect", False, f"QUERY_OR_HTTP_ERROR: {err_d}")
 ________________return _evaluate_sm_universe_quality({}, "VNDIRECT_API", now_ts, now_dt.timestamp(), "QUERY_OR_HTTP_ERROR", err_d)
 ____________res_vnd = r_vnd.json()
@@ -1143,6 +1187,8 @@ ________________break
 ____________for it_vnd in items_vnd:
 ________________rec_vnd = _parse_vndirect_security_record(it_vnd, source_tag="VNDIRECT_API", updated_ts=now_ts)
 ________________if rec_vnd["Symbol"]:
+____________________rec_vnd["in_vci"] = False
+____________________rec_vnd["has_recent_trade"] = True
 ____________________vnd_map[rec_vnd["Symbol"]] = rec_vnd
 ____________tot_pages = int(res_vnd.get("totalPages") or 0)
 ____________if (tot_pages > 0 and page >= tot_pages) or len(items_vnd) < page_size:
@@ -1156,12 +1202,11 @@ ____except Exception as e:
 ________err_d = f"PARSE_ERROR: {str(e)[:75]}"
 ________record_api_status("SecurityMaster_Tier1_VNDirect", False, err_d)
 ________return _evaluate_sm_universe_quality({}, "VNDIRECT_API", now_ts, now_dt.timestamp(), "PARSE_ERROR", err_d)
-____f_map, meta = _evaluate_sm_universe_quality(vnd_map, "VNDIRECT_API", now_ts, now_dt.timestamp(), "NONE", "", has_explicit_status=True, cross_verified=False)
+____f_map, meta = _evaluate_sm_universe_quality(vnd_map, "VNDIRECT_API", now_ts, now_dt.timestamp(), "NONE", "", has_explicit_status=True)
 ____record_api_status("SecurityMaster_Tier1_VNDirect", meta["status"] == "COMPLETE_UNIVERSE", "" if meta["status"] == "COMPLETE_UNIVERSE" else f"{meta['status']}: {meta['total']} mã | Sàn: {meta['exchanges']}")
 ____return f_map, meta
 @st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_tier2_cross_source_master() -> tuple:
-____# Tang 2: Doi chieu da nguon SSI Exchange API + Vietcap Listing API (Khong tu suy dien ACTIVE_TRADABLE neu thieu truong trang thai)
 ____ssi_map = {}
 ____vci_listing_map = {}
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
@@ -1169,11 +1214,10 @@ ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
 ____headers_ssi = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'https://iboard.ssi.com.vn', 'Referer': 'https://iboard.ssi.com.vn/'}
 ____has_status_field = False
 ____errs = []
-____# 2A. Tai danh muc cong khai Vietcap Listing API de doi chieu cheo ma niem yet
 ____try:
 ________url_vci_all = "https://trading." + "vietcap.com.vn/api/price/symbols/getAll"
-________r_vci_all = requests.get(url_vci_all, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'vietcap.com.vn', 'Referer': 'vietcap.com.vn'}, timeout=6)
-________if r_vci_all.status_code == 200:
+________r_vci_all = http_request_with_retry("GET", url_vci_all, max_retries=2, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Origin': 'vietcap.com.vn', 'Referer': 'vietcap.com.vn'}, timeout=6)
+________if r_vci_all is not None and r_vci_all.status_code == 200:
 ____________vci_items = r_vci_all.json()
 ____________if isinstance(vci_items, list):
 ________________for it_v in vci_items:
@@ -1184,16 +1228,15 @@ ____________________if sym_v and bd_v in ("HOSE", "HNX", "UPCOM"):
 ________________________vci_listing_map[sym_v] = {"exchange": bd_v, "type": classify_asset_type(sym_v, tp_v)}
 ____________record_api_status("SecurityMaster_Tier2_Vietcap", len(vci_listing_map) > 0, "" if len(vci_listing_map) > 0 else "Vietcap trả về 0 mã")
 ________else:
-____________record_api_status("SecurityMaster_Tier2_Vietcap", False, f"HTTP {r_vci_all.status_code}")
+____________record_api_status("SecurityMaster_Tier2_Vietcap", False, f"HTTP {r_vci_all.status_code if r_vci_all is not None else 'CONN_ERR'}")
 ____except Exception as e:
 ________record_api_status("SecurityMaster_Tier2_Vietcap", False, str(e)[:70])
-____# 2B. Tai SSI Exchange Master theo tung san HOSE / HNX / UPCOM
 ____for fl_ssi in ("hose", "hnx", "upcom"):
 ________try:
 ____________url_ssi = "https://iboard-query." + f"ssi.com.vn/stock/exchange/{fl_ssi}"
-____________r_s = requests.get(url_ssi, headers=headers_ssi, timeout=6)
-____________if r_s.status_code != 200:
-________________errs.append(f"{fl_ssi.upper()}:HTTP {r_s.status_code}")
+____________r_s = http_request_with_retry("GET", url_ssi, max_retries=2, headers=headers_ssi, timeout=6)
+____________if r_s is None or r_s.status_code != 200:
+________________errs.append(f"{fl_ssi.upper()}:HTTP {r_s.status_code if r_s is not None else 'CONN_ERR'}")
 ________________continue
 ____________data_s = r_s.json().get("data", [])
 ____________if not isinstance(data_s, list) or len(data_s) == 0:
@@ -1206,22 +1249,27 @@ ____________________continue
 ________________st_type_raw = str(it_s.get("stockType") or it_s.get("type") or "").upper().strip()
 ________________refined_type = classify_asset_type(sym_s, st_type_raw)
 ________________in_vci = (sym_s in vci_listing_map) and (vci_listing_map[sym_s]["exchange"] == fl_ssi.upper())
+________________px_s = float(it_s.get("matchedPrice") or it_s.get("refPrice") or 0)
+________________vol_s = float(it_s.get("nmTotalTradedQty") or 0)
+________________has_recent_trade = (px_s > 0) and (vol_s > 0)
 ________________raw_st_val = it_s.get("stockStatus") if it_s.get("stockStatus") is not None else it_s.get("tradingStatus")
 ________________raw_st = str(raw_st_val).upper().strip() if (raw_st_val is not None and pd.notna(raw_st_val)) else ""
 ________________if raw_st and raw_st not in ("NAN", "NONE"):
 ____________________has_status_field = True
-____________________if raw_st in ("N", "NORMAL", "LISTED", "ACTIVE", "A", "0"):
+____________________if raw_st in SSI_STATUS_ACTIVE_SET:
 ________________________l_stat = "LISTED"
 ________________________t_stat = "ACTIVE_TRADABLE" if refined_type == "STOCK" else "DATA_GAP_UNVERIFIED"
-____________________elif any(k in raw_st for k in ("D", "DELIST", "CANCEL", "EXPIRE")):
+____________________elif raw_st in SSI_STATUS_HALTED_SET:
+________________________l_stat = raw_st
+________________________t_stat = "OFFICIAL_HALTED"
+____________________elif raw_st in SSI_STATUS_DELISTED_SET:
 ________________________l_stat = raw_st
 ________________________t_stat = "HALTED_OR_DELISTED"
 ____________________else:
 ________________________l_stat = raw_st
-________________________t_stat = "OFFICIAL_HALTED"
+________________________t_stat = "UNKNOWN_STATUS"
 ________________else:
-____________________# Neu thieu truong trang thai giao dich nhung khop 2 nguon SSI + Vietcap -> Chi cap VERIFIED_LISTING (l_stat=LISTED), khong suy dien ACTIVE_TRADABLE
-____________________l_stat = "LISTED" if in_vci else "UNVERIFIED"
+____________________l_stat = "LISTED" if (in_vci and has_recent_trade) else "UNVERIFIED"
 ____________________t_stat = "DATA_GAP_UNVERIFIED"
 ________________is_tr = (refined_type == "STOCK") and (t_stat == "ACTIVE_TRADABLE")
 ________________src_lbl = "SSI+VIETCAP_CROSS_VERIFIED" if in_vci else "SSI_EXCHANGE_MASTER"
@@ -1233,18 +1281,18 @@ ____________________"Listing_Status": l_stat,
 ____________________"Source": src_lbl,
 ____________________"Last_Updated": now_ts,
 ____________________"Trading_Status": t_stat,
+____________________"in_vci": in_vci,
+____________________"has_recent_trade": has_recent_trade,
 ____________________"is_tradable": is_tr
 ________________}
 ________except Exception as e:
 ____________errs.append(f"{fl_ssi.upper()}:{str(e)[:35]}")
 ____err_str = " | ".join(errs)
-____has_cross = len(vci_listing_map) >= 800
-____src_summary = "SSI+VIETCAP_CROSS_SOURCE" if has_cross else "SSI_EXCHANGE_MASTER"
-____f_map, meta = _evaluate_sm_universe_quality(ssi_map, src_summary, now_ts, now_dt.timestamp(), "PARTIAL_OR_CONN_ERR" if err_str else "NONE", err_str, has_explicit_status=has_status_field, cross_verified=has_cross)
-____record_api_status("SecurityMaster_Tier2_CrossSource", meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"), "" if meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") else f"{meta['status']}: {meta['total']} mã (Listing xác minh: {meta['verified_listing']}) | {err_str}")
+____src_summary = "SSI+VIETCAP_CROSS_SOURCE" if len(vci_listing_map) > 0 else "SSI_EXCHANGE_MASTER"
+____f_map, meta = _evaluate_sm_universe_quality(ssi_map, src_summary, now_ts, now_dt.timestamp(), "PARTIAL_OR_CONN_ERR" if err_str else "NONE", err_str, has_explicit_status=has_status_field)
+____record_api_status("SecurityMaster_Tier2_CrossSource", meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"), "" if meta["status"] in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") else f"{meta['status']}: {meta['total']} mã (Cross-Verified: {meta['verified_cross']}) | {err_str}")
 ____return f_map, meta
 def save_sm_cache_to_github(master_map: dict, meta: dict) -> bool:
-____# Luu ban sao Security Master hop le len GitHub (Khong ghi de bang du lieu rong/loi)
 ____if not master_map or len(master_map) < 500 or meta.get("status") not in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE"):
 ________return False
 ____try:
@@ -1285,7 +1333,6 @@ ____except Exception:
 ________return False
 @st.cache_data(ttl=1800, show_spinner=False)
 def load_sm_cache_from_github() -> tuple:
-____# Tai Persistent Cache tu GitHub: Giu nguyen generated_at va last_verified_at goc (08.2.4.C)
 ____try:
 ________token = st.secrets.get("GITHUB_TOKEN", "")
 ________headers = {"Accept": "application/vnd.github.v3+json"}
@@ -1305,17 +1352,15 @@ ________if not isinstance(recs, dict) or len(recs) < 500:
 ____________return {}, None
 ________gen_at = doc.get("generated_at", "UNKNOWN")
 ________ver_at = doc.get("last_verified_at", gen_at)
-________f_map, meta = _evaluate_sm_universe_quality(recs, doc.get("source", "GITHUB_CACHE"), gen_at, float(doc.get("epoch") or 0), "NONE", "", has_explicit_status=True, cross_verified=True)
+________f_map, meta = _evaluate_sm_universe_quality(recs, doc.get("source", "GITHUB_CACHE"), gen_at, float(doc.get("epoch") or 0), "NONE", "", has_explicit_status=True)
 ________meta["last_verified_at"] = ver_at
 ________return f_map, meta
 ____except Exception:
 ________return {}, None
 def get_bulk_security_master() -> tuple:
-____# Multi-Tier Security Master: Tang 1 (VNDirect) -> Tang 2 (SSI+Vietcap) -> Tang 3 (Persistent Cache TTL 24h) -> SAFE_MODE
 ____CACHE_TTL_SEC = 24 * 3600
 ____now_dt = datetime.now(timezone.utc) + timedelta(hours=7)
 ____now_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-____# 1. Tang 1: VNDirect
 ____t1_map, t1_meta = _fetch_tier1_vndirect_master()
 ____if t1_map and t1_meta.get("status") in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") and t1_meta.get("verified_stocks", 0) > 0:
 ________m_out = dict(t1_meta)
@@ -1329,7 +1374,6 @@ ________________st.session_state["sm_persisted_epoch"] = m_out["epoch"]
 ________st.session_state["sm_last_good_map"] = t1_map
 ________st.session_state["sm_last_good_meta"] = m_out
 ________return t1_map, m_out
-____# 2. Tang 2: SSI + Vietcap Cross-Source Verification
 ____t2_map, t2_meta = _fetch_tier2_cross_source_master()
 ____t1_err_txt = f"VNDirect [{t1_meta.get('error_type', 'ERR')}]: {t1_meta.get('api_error', '')}"
 ____if t2_map and t2_meta.get("status") in ("COMPLETE_UNIVERSE", "PARTIAL_UNIVERSE") and t2_meta.get("verified_stocks", 0) > 0:
@@ -1345,7 +1389,6 @@ ________________st.session_state["sm_persisted_epoch"] = m_out["epoch"]
 ________st.session_state["sm_last_good_map"] = t2_map
 ________st.session_state["sm_last_good_meta"] = m_out
 ________return t2_map, m_out
-____# 3. Tang 3: Persistent Cache (Session -> GitHub) — Tuyet doi khong lam moi last_verified_at (08.2.4.C)
 ____cached_map = st.session_state.get("sm_last_good_map")
 ____cached_meta = st.session_state.get("sm_last_good_meta")
 ____if not cached_map or not cached_meta:
@@ -1354,7 +1397,7 @@ ________if gh_map and gh_meta:
 ____________cached_map, cached_meta = gh_map, gh_meta
 ____________st.session_state["sm_last_good_map"] = gh_map
 ____________st.session_state["sm_last_good_meta"] = gh_meta
-____t2_err_txt = f"Tier2 [{t2_meta.get('status', 'ERR')}]: {t2_meta.get('verified_listing', 0)} mã xác minh niêm yết, thiếu trường trạng thái giao dịch"
+____t2_err_txt = f"Tier2 [{t2_meta.get('status', 'ERR')}]: {t2_meta.get('verified_cross', 0)} mã xác minh chéo SSI+VCI, thiếu trạng thái giao dịch"
 ____combined_api_err = f"{t1_err_txt} | {t2_err_txt}"
 ____if isinstance(cached_map, dict) and len(cached_map) > 0 and isinstance(cached_meta, dict):
 ________orig_epoch = float(cached_meta.get("epoch") or 0)
@@ -1387,11 +1430,10 @@ ____________safe_meta["cache_status"] = f"EXPIRED_CACHE (Tạo: {orig_gen_at} | 
 ____________safe_meta["cache_updated_at"] = orig_gen_at
 ____________safe_meta["api_error"] = combined_api_err
 ____________return {}, safe_meta
-____# 4. SAFE MODE: Khong co nguon VERIFIED_TRADING hop le (Giu thong tin VERIFIED_LISTING tu Tier 2 neu co de tra cuu tham khao)
 ____safe_base_map = t2_map if isinstance(t2_map, dict) else {}
 ____safe_meta = dict(t2_meta if t2_map else t1_meta)
 ____safe_meta["operating_mode"] = "SAFE_MODE"
-____safe_meta["active_tier"] = "TIER_2_LISTING_ONLY" if safe_base_map else "NONE_SAFE_MODE"
+____safe_meta["active_tier"] = "DEGRADED_CROSS_READONLY" if t2_meta.get("status") == "DEGRADED_CROSS" else ("TIER_2_LISTING_ONLY" if safe_base_map else "NONE_SAFE_MODE")
 ____safe_meta["cache_loaded_at"] = now_ts
 ____safe_meta["cache_status"] = "NO_CACHE (Chưa có bản lưu đệm VERIFIED_TRADING hợp lệ)"
 ____safe_meta["cache_updated_at"] = "N/A"

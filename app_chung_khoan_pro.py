@@ -456,12 +456,17 @@ ________________commit_time_str = commit_dt_vn.strftime("%Y-%m-%d %H:%M:%S")
 ____except Exception:
 ________pass
 ____try:
-________url_gh = "https://raw." + "githubusercontent.com" + "/dinhvulong86/ai-chung-khoan-vn/main/realtime_ssi.csv"
-________r_csv = http_request_with_retry("GET", url_gh, max_retries=2, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'}, timeout=6)
+________gh_tok = st.secrets.get("GITHUB_TOKEN", "")
+________hdr_gh = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/vnd.github.v3+json'}
+________if gh_tok:
+____________hdr_gh['Authorization'] = f"token {gh_tok}"
+________url_gh = "https://api." + "github.com" + "/repos/dinhvulong86/ai-chung-khoan-vn/contents/realtime_ssi.csv"
+________r_csv = http_request_with_retry("GET", url_gh, max_retries=2, headers=hdr_gh, timeout=6)
 ________if r_csv is None or r_csv.status_code != 200:
 ____________code_e = r_csv.status_code if r_csv is not None else "CONN_ERR"
 ____________return {}, {"ok": False, "err": f"GitHub CSV HTTP {code_e}", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
-________df_gh = pd.read_csv(io.StringIO(r_csv.content.decode("utf-8-sig")))
+________raw_ssi_txt = base64.b64decode(r_csv.json()["content"]).decode("utf-8-sig")
+________df_gh = pd.read_csv(io.StringIO(raw_ssi_txt))
 ________if df_gh.empty or len(df_gh) < 20:
 ____________return {}, {"ok": False, "err": "File realtime_ssi.csv rỗng (< 20 mã)", "freshness_code": "DATA_UNAVAILABLE", "is_fresh": False}
 ________has_row_ts = ("last_updated" in df_gh.columns) and ("generated_at" in df_gh.columns)

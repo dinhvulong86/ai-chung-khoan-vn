@@ -3653,8 +3653,8 @@ ____________________b_k = r.get("__sec_bucket__", "API_Error")
 ____________________if b_k in sec_counts:
 ________________________sec_counts[b_k] += 1
 ____________________if b_k == "Valid_OHLCV_Symbols":
-________________________r_clean = {k_i: v_i for k_i, v_i in r.items() if not str(k_i).startswith("__")}
-________________________kq.append(r_clean)
+________________________r.pop("__sec_bucket__", None)
+________________________kq.append(r)
 ____________________elif "__err__" in r:
 ________________________scan_errs.append(r["__err__"])
 ________elapsed_scan = round(time.time() - t0_scan, 1)
